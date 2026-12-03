@@ -119,6 +119,12 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
     await tx.objectStore('nodes').clear()
     await tx.objectStore('edges').clear()
 
+    // Records are queued inside the transaction without awaiting each one:
+    // awaiting a request per record costs one event-loop round trip per record.
+    // The transaction's own completion (`tx.done`) settles the whole load, and
+    // a failed request aborts the transaction and rejects it.
+    const pendingWrites: Promise<unknown>[] = []
+
     // load nodes
     const nodeStore = tx.objectStore('nodes')
     const fullTextIndexPaths = getTextIndexFields
@@ -136,12 +142,14 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
           lastProgress = Math.round(percentProgress)
         }
         if (isOntologyDBNode(node)) {
-          await nodeStore.add({
-            ...node,
-            fullTextWords: serializeWords(
-              getWords(node, fullTextIndexPaths, this.prefixes),
-            ),
-          })
+          pendingWrites.push(
+            nodeStore.add({
+              ...node,
+              fullTextWords: serializeWords(
+                getWords(node, fullTextIndexPaths, this.prefixes),
+              ),
+            }),
+          )
         }
       }
     }
@@ -160,11 +168,11 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
           lastProgress = Math.round(percentProgress)
         }
         if (isOntologyDBEdge(edge)) {
-          await edgeStore.add(edge)
+          pendingWrites.push(edgeStore.add(edge))
         }
       }
     }
-    await tx.done
+    await Promise.all([...pendingWrites, tx.done])
 
     // record some metadata about this ontology and load operation
     const tx2 = db.transaction('meta', 'readwrite')
