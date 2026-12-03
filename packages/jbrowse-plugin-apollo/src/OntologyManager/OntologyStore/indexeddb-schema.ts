@@ -33,6 +33,12 @@ export interface Meta {
     parse?: number
     /** optional milliseconds to load the ontology into IndexedDB */
     load?: number
+    /** optional milliseconds spent extracting full-text words, summed over every node */
+    words?: number
+    /** optional milliseconds to queue every node and edge write, words included */
+    queue?: number
+    /** optional milliseconds from the last queued write until the load transaction completed */
+    commit?: number
   }
 }
 

@@ -124,6 +124,8 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
     // The transaction's own completion (`tx.done`) settles the whole load, and
     // a failed request aborts the transaction and rejects it.
     const pendingWrites: Promise<unknown>[] = []
+    const queueStartedAt = Date.now()
+    let wordsMs = 0
 
     // load nodes
     const nodeStore = tx.objectStore('nodes')
@@ -142,14 +144,12 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
           lastProgress = Math.round(percentProgress)
         }
         if (isOntologyDBNode(node)) {
-          pendingWrites.push(
-            nodeStore.add({
-              ...node,
-              fullTextWords: serializeWords(
-                getWords(node, fullTextIndexPaths, this.prefixes),
-              ),
-            }),
+          const wordsStartedAt = performance.now()
+          const fullTextWords = serializeWords(
+            getWords(node, fullTextIndexPaths, this.prefixes),
           )
+          wordsMs += performance.now() - wordsStartedAt
+          pendingWrites.push(nodeStore.add({ ...node, fullTextWords }))
         }
       }
     }
@@ -172,7 +172,10 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
         }
       }
     }
+    const commitStartedAt = Date.now()
     await Promise.all([...pendingWrites, tx.done])
+    const queueMs = commitStartedAt - queueStartedAt
+    const commitMs = Date.now() - commitStartedAt
 
     // record some metadata about this ontology and load operation
     const tx2 = db.transaction('meta', 'readwrite')
@@ -193,6 +196,9 @@ export async function loadOboGraphJson(this: OntologyStore, db: Database) {
         timings: {
           overall: Date.now() - startTime,
           load: Date.now() - parseTime,
+          words: Math.round(wordsMs),
+          queue: queueMs,
+          commit: commitMs,
         },
       },
       'meta',

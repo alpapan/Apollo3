@@ -86,4 +86,25 @@ describe('OntologyStore loading an ontology into IndexedDB', () => {
     expect(maxInFlight.get('nodes')).toBeGreaterThan(1)
     expect(maxInFlight.get('edges')).toBeGreaterThan(1)
   })
+
+  it('records where the load time went in the database meta timings', async () => {
+    const store = new OntologyStore(
+      'Gene Ontology',
+      ontologyVersion,
+      { locationType: 'LocalPathLocation', localPath },
+      {},
+    )
+    const db = await store.db
+    openDbs.push(db)
+
+    const [meta] = await db.transaction('meta').objectStore('meta').getAll()
+    const { timings } = meta
+    expect(timings.load).toBeGreaterThanOrEqual(0)
+    expect(timings.words).toBeGreaterThanOrEqual(0)
+    expect(timings.queue).toBeGreaterThanOrEqual(timings.words ?? Infinity)
+    expect(timings.commit).toBeGreaterThanOrEqual(0)
+    expect(timings.load).toBeGreaterThanOrEqual(
+      (timings.queue ?? Infinity) + (timings.commit ?? Infinity) - 1,
+    )
+  })
 })
