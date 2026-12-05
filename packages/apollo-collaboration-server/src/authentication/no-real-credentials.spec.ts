@@ -1,5 +1,5 @@
 /**
- * No curatorium-authored file in the apollo fork carries a real credential literal.
+ * No file in the apollo fork carries a real credential literal.
  *
  * A secret committed to a tracked file is disclosed to everyone who can read
  * the repository and to every clone and mirror of it, and no later edit takes
@@ -8,14 +8,11 @@
  * values use the all-zero placeholder, which belongs to nobody and cannot
  * authenticate anywhere.
  *
- * Scope here is narrower than in every other repository, and deliberately so.
  * This package is a fork: upstream's own committed development credentials are
- * accepted as they stand, and an upstream file is never edited in a fork. So
- * the guard judges only the files this fork has authored or changed, listed
- * below. The cost of that choice is that the list is maintained by hand - a new
- * curatorium-authored file is not judged until it is added here - and the
- * canary below limits the rot by failing the moment a listed path stops
- * existing.
+ * accepted as they stand, and an upstream file is never edited in a fork. Every
+ * file git tracks or would offer to add is judged, so a new file is judged
+ * without being named anywhere, and what is accepted is named line by line in
+ * ACCEPTED_LINES.
  *
  * Two independent rules decide a line. The first judges a secret-shaped literal
  * assigned to a name that reads as a credential; the second judges a token
@@ -24,8 +21,11 @@
  * that cries wolf gets an exclusion added to it and then guards nothing.
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+
+import { repositoryFiles } from './repository-files.test-support.js'
 
 const PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
 
@@ -39,59 +39,43 @@ const PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
 // nothing and stays judged.
 const BOOTSTRAP_PLACEHOLDER_PREFIX = 'CHANGE_ME'
 
-// Every path this fork has authored or changed relative to upstream, filtered
-// to the file kinds a credential can hide in. Regenerate with:
-//   git diff --name-only $(git merge-base origin/main curatorium) curatorium
-const CURATORIUM_AUTHORED_PATHS = [
-  '.github/workflows/deploy/compose.yml',
-  '.yarnrc.yml',
-  'CLAUDE.md',
-  'eslint.config.mjs',
-  'package.json',
-  'packages/apollo-cli/README.md',
-  'packages/apollo-cli/src/ApolloConf.ts',
-  'packages/apollo-cli/src/baseCommand.ts',
-  'packages/apollo-cli/src/commands/config.ts',
-  'packages/apollo-cli/src/commands/login.ts',
-  'packages/apollo-cli/src/commands/logout.ts',
-  'packages/apollo-cli/src/commands/status.ts',
-  'packages/apollo-cli/src/env.ts',
-  'packages/apollo-cli/src/test/blankEnv.spec.ts',
-  'packages/apollo-cli/src/test/test.ts',
-  'packages/apollo-cli/src/utils.ts',
-  'packages/apollo-collaboration-server/package.json',
-  'packages/apollo-collaboration-server/src/app.module.ts',
-  'packages/apollo-collaboration-server/src/authentication/authentication.controller.ts',
-  'packages/apollo-collaboration-server/src/authentication/authentication.service.spec.ts',
-  'packages/apollo-collaboration-server/src/authentication/authentication.service.ts',
-  'packages/apollo-collaboration-server/src/authentication/envValidation.spec.ts',
-  'packages/apollo-collaboration-server/src/jbrowse/jbrowse.service.spec.ts',
-  'packages/apollo-collaboration-server/src/jbrowse/jbrowse.service.ts',
-  'packages/apollo-collaboration-server/src/main.ts',
-  'packages/apollo-collaboration-server/src/plugins/plugins.module.spec.ts',
-  'packages/apollo-collaboration-server/src/plugins/plugins.module.ts',
-  'packages/apollo-collaboration-server/src/refSeqs/refSeqs.controller.spec.ts',
-  'packages/apollo-collaboration-server/src/refSeqs/refSeqs.controller.ts',
-  'packages/apollo-collaboration-server/src/refSeqs/refSeqs.module.ts',
-  'packages/apollo-collaboration-server/src/refSeqs/refSeqs.service.spec.ts',
-  'packages/apollo-collaboration-server/src/refSeqs/refSeqs.service.ts',
-  'packages/apollo-collaboration-server/src/users/user.schema.spec.ts',
-  'packages/apollo-collaboration-server/src/users/users.controller.spec.ts',
-  'packages/apollo-collaboration-server/src/users/users.service.spec.ts',
-  'packages/apollo-collaboration-server/src/users/users.service.ts',
-  'packages/apollo-collaboration-server/src/utils/envValidation.ts',
-  'packages/apollo-collaboration-server/src/utils/strategies/jwt.strategy.spec.ts',
-  'packages/apollo-collaboration-server/src/utils/strategies/jwt.strategy.ts',
-  'packages/apollo-schemas/src/user.schema.ts',
-  'packages/jbrowse-plugin-apollo/rolldown/createRolldownConfig.mjs',
-  'packages/jbrowse-plugin-apollo/rolldown/rolldown.config.mjs',
-  'packages/jbrowse-plugin-apollo/src/ApolloInternetAccount/model.ts',
-  'packages/jbrowse-plugin-apollo/src/util/buildEnv.test.ts',
-  'packages/jbrowse-plugin-apollo/src/util/index.ts',
-  'packages/website/src/components/DemoLink/index.tsx',
-  'packages/website/src/components/HomepageFeatures/index.tsx',
-  'pixi.toml',
-]
+// The credential-shaped lines accepted as they stand, each named by the SHA-256
+// of the line with its surrounding whitespace removed: upstream's committed
+// development credentials, the vendored Yarn release, and the synthetic samples
+// of this file. An edited line has another digest, so it is judged.
+const ACCEPTED_LINES: Record<string, string[]> = {
+  '.yarn/releases/yarn-4.18.0.cjs': [
+    'c286dc1ca5992c689cc0042a62f80fd7f00b29d906b10c3c9e6939d7d9447320',
+    '66babed4c6e21b5285f28529d24b0b2921a5e5d9e49ea4cff74542729c3841d6',
+  ],
+  'packages/apollo-cli/test_data/complete_config.yml': [
+    '0626cbbcfbbe30562a2365cb46ad54751b0040463deeca93f95f298d9abcd8e5',
+  ],
+  'packages/apollo-cli/test_data/nameAsNumber.yml': [
+    '4b461d3ac18f708a95d49bcd5f18634575a865ccf0bcf85812b1c1b7003335a1',
+  ],
+  'packages/apollo-collaboration-server/.development.env': [
+    'b64735682067ef44514ad5266a9e2b8e7a8fd79b1f34893dcc81e81693605bbd',
+    'f8ed7f11ad55a6b80ac63dd2b14a5d2f64e019ddd9504f41b46002dc7f6b626f',
+  ],
+  'packages/apollo-collaboration-server/src/authentication/no-real-credentials.spec.ts':
+    [
+      'f96e8d6dc5bb01dca6bfcbf22cefa55a653e84ddbb41e850d5f0350e4d5a91e3',
+      'fd99d8f16552fd9fa8c0db3cb586a62b302d2dc97444535cf8d13031d10d0f8e',
+      '04e527cec402cbbdada3c52c625decd779ff06fdea08ea8fc880ec20729f495f',
+      '47c6210cce5d852dfbeb6c6f6e8f128c613a65f2dd2c4b2c90c4808fe54dba38',
+      '0d3cf5a9343815aff08c1fac74740d2dadc2f0c17e7dcd6726dd9bf5e08185b7',
+      '9722d13c8c3f08b6bb194e640e39095345dc1a9c54554f61ba6c8d9933d0fbf2',
+      '170571bfad00eafb9a0deda73dfe0cb30b3d8d613f740060f79bad22bd6a123a',
+      '3c894f33d2cf52e77ee8e48ed6e3b00f930f511ef060968d98a200cf83e16111',
+      '8db919ba20b6e9110356105efb657d09bbf254800f6a627c917bfb7c420fa1de',
+    ],
+  'packages/website/docs/03-multi-user/02-installation/04-configuration-options.md':
+    [
+      'b64735682067ef44514ad5266a9e2b8e7a8fd79b1f34893dcc81e81693605bbd',
+      'f8ed7f11ad55a6b80ac63dd2b14a5d2f64e019ddd9504f41b46002dc7f6b626f',
+    ],
+}
 
 // A name reads as a credential when one of these words appears anywhere in it,
 // so ORCID_CLIENT_SECRET, clientSecret and orcid-client-secret are one case.
@@ -280,19 +264,19 @@ function textOffendsWithPem(text: string): boolean {
   return false
 }
 
-describe('no real credentials in curatorium-authored files', () => {
-  it('reports no credential-shaped literal in any curatorium-authored file', () => {
+function digest(line: string): string {
+  return createHash('sha256').update(line.trim()).digest('hex')
+}
+
+describe('no real credentials in the fork', () => {
+  it('reports no unaccepted credential-shaped literal in any file', () => {
     const root = forkRoot()
     const offenders: string[] = []
-    for (const relative of CURATORIUM_AUTHORED_PATHS) {
-      const absolute = path.resolve(root, relative)
-      if (!existsSync(absolute)) {
-        continue
-      }
-      const text = readFileSync(absolute, 'utf8')
-      const lines = text.split('\n')
-      for (const [index, line] of lines.entries()) {
-        if (lineOffends(line)) {
+    for (const relative of repositoryFiles(root)) {
+      const text = readFileSync(path.join(root, relative), 'utf8')
+      const accepted = ACCEPTED_LINES[relative] ?? []
+      for (const [index, line] of text.split('\n').entries()) {
+        if (lineOffends(line) && !accepted.includes(digest(line))) {
           offenders.push(`${relative}:${index + 1}`)
         }
       }
@@ -304,32 +288,32 @@ describe('no real credentials in curatorium-authored files', () => {
     expect(offenders).toEqual([])
   })
 
-  it('still points at files that exist', () => {
-    // Canary. A renamed or deleted path would silently shrink the scan, and a
-    // scan that reaches nothing passes without judging anything.
+  it('judges the whole checkout and accepts only lines it still holds', () => {
+    // Canary. A listing that reaches nothing passes without judging anything,
+    // and an acceptance that matches no line is one nobody can account for.
     const root = forkRoot()
-    const missing = CURATORIUM_AUTHORED_PATHS.filter(
-      (relative) => !existsSync(path.resolve(root, relative)),
+    const files = repositoryFiles(root)
+    expect(files.length).toBeGreaterThan(500)
+    expect(files).toEqual(
+      expect.arrayContaining([
+        '.github/workflows/deploy.yml',
+        '.github/workflows/deploy/compose.test.mjs',
+        '.github/workflows/deploy/compose.yml',
+        '.github/workflows/deploy/deploy.test.mjs',
+        '.github/workflows/deploy/tsconfig.json',
+        'pixi.toml',
+      ]),
     )
-    expect(missing).toEqual([])
-    expect(CURATORIUM_AUTHORED_PATHS.length).toBeGreaterThan(20)
-    for (const relative of CURATORIUM_AUTHORED_PATHS) {
-      expect(statSync(path.resolve(root, relative)).isFile()).toBe(true)
+    for (const [relative, accepted] of Object.entries(ACCEPTED_LINES)) {
+      const offending = readFileSync(path.join(root, relative), 'utf8')
+        .split('\n')
+        .filter((line) => lineOffends(line))
+        .map((line) => digest(line))
+      expect([relative, [...new Set(offending)].sort()]).toEqual([
+        relative,
+        [...accepted].sort(),
+      ])
     }
-    // Coverage is not one package only, and not one file kind only. Either
-    // narrowing is the way a scan goes blind while still listing many paths.
-    const suffixes = new Set(
-      CURATORIUM_AUTHORED_PATHS.map((relative) => path.extname(relative)),
-    )
-    for (const needed of ['.ts', '.md', '.json']) {
-      expect([...suffixes]).toContain(needed)
-    }
-    const packages = new Set(
-      CURATORIUM_AUTHORED_PATHS.filter((relative) =>
-        relative.startsWith('packages/'),
-      ).map((relative) => relative.split('/')[1]),
-    )
-    expect(packages.size).toBeGreaterThan(1)
   })
 
   it('admits and rejects the sample lines it claims to', () => {

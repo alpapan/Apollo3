@@ -138,11 +138,14 @@ jobs:
               export "$name="
             fi
           done
+          # Every image is pulled or built while the site is still running, so a
+          # failure to obtain one leaves it up.
+          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site pull
+          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site build
           # --remove-orphans also removes a container, and the settings it holds,
           # whose service is absent from compose.yml.
           docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site down --remove-orphans
-          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site pull
-          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site up --build --detach --wait --wait-timeout 120
+          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site up --no-build --detach --wait --wait-timeout 120
   deploy_local:
     name: Deploy to ${{ inputs.environment }} local installation
     runs-on: ubuntu-latest

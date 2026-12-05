@@ -1,8 +1,9 @@
 /**
  * How the Deploy step of ../deploy.yml treats blank (unset, empty or
- * whitespace-only) settings, and how it takes the site down. Runs the step's
- * script with the local shell, `docker` being a shell function that prints its
- * arguments and the optional settings a program it starts would receive.
+ * whitespace-only) settings, and when and how it takes the site down. Runs the
+ * step's script with the local shell, `docker` being a shell function that
+ * prints its arguments and the optional settings a program it starts would
+ * receive, and that fails the compose command named by FAILING.
  *
  * Run: pixi run test-deploy
  */
@@ -47,7 +48,12 @@ const DOCKER = `docker() {
   for probe in ${OPTIONAL.join(' ')}; do
     echo "$probe=<$(printenv "$probe")>"
   done
+  [[ -z \${FAILING-} || $* != *"-site $FAILING"* ]]
 }`
+
+/** The compose commands that obtain images */
+const IMAGE_COMMANDS = ['pull', 'build']
+const SEQUENCE = [...IMAGE_COMMANDS, 'down', 'up']
 
 const AS_WRITTEN = ' a b '
 
@@ -98,17 +104,17 @@ void describe('deploy.yml Deploy step', () => {
     assert.ok(OPTIONAL.includes('GOOGLE_CLIENT_SECRET'))
   })
 
-  void it('takes down, pulls and starts, optional settings unmodified', () => {
+  void it('obtains the images, takes down and starts, settings unmodified', () => {
     const { status, stdout, stderr } = deploy(SET)
     assert.equal(status, 0, stderr)
     assert.deepEqual(
       [...stdout.matchAll(/-site (\w+)/g)].map(([, verb]) => verb),
-      ['down', 'pull', 'up'],
+      SEQUENCE,
     )
     for (const name of OPTIONAL) {
       assert.deepEqual(
         received(stdout, name),
-        [AS_WRITTEN, AS_WRITTEN, AS_WRITTEN],
+        SEQUENCE.map(() => AS_WRITTEN),
         name,
       )
     }
@@ -117,6 +123,19 @@ void describe('deploy.yml Deploy step', () => {
   void it('removes orphaned containers when it takes the site down', () => {
     assert.match(deploy(SET).stdout, /-site down --remove-orphans$/m)
   })
+
+  void it('builds no image once the site is down', () => {
+    assert.match(deploy(SET).stdout, /-site up --no-build /m)
+  })
+
+  for (const command of IMAGE_COMMANDS) {
+    void it(`leaves the site running when ${command} fails`, () => {
+      const { status, stdout } = deploy({ ...SET, FAILING: command })
+      assert.notEqual(status, 0)
+      assert.match(stdout, new RegExp(`-site ${command}\\b`))
+      assert.doesNotMatch(stdout, /-site (down|up)\b/)
+    })
+  }
 
   for (const name of REQUIRED) {
     for (const [form, value] of Object.entries(BLANK)) {
@@ -134,7 +153,10 @@ void describe('deploy.yml Deploy step', () => {
       void it(`hands docker an empty ${name} when it is ${form}`, () => {
         const { status, stdout, stderr } = deploy({ ...SET, [name]: value })
         assert.equal(status, 0, stderr)
-        assert.deepEqual(received(stdout, name), ['', '', ''])
+        assert.deepEqual(
+          received(stdout, name),
+          SEQUENCE.map(() => ''),
+        )
       })
     }
   }
