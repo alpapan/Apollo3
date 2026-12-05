@@ -4,8 +4,10 @@ import globals from '@jbrowse/core/ReExports/list'
 
 import { createRolldownConfig } from './createRolldownConfig.mjs'
 
+// A blank (empty or whitespace-only) value is unset.
+/** @param {string | undefined} string */
 function stringToBoolean(string) {
-  if (string === undefined) {
+  if (string === undefined || string.trim() === '') {
     return
   }
   if (string === 'true') {

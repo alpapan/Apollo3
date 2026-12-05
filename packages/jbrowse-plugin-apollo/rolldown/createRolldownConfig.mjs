@@ -28,7 +28,10 @@ const umdName = `JBrowsePlugin${packageJson.config?.jbrowse?.plugin?.name}`
 const distPath = path.join(appPath, 'dist')
 const srcPath = path.join(appPath, 'src')
 
-const nodeEnv = process.env.NODE_ENV ?? 'production'
+// A blank (empty or whitespace-only) NODE_ENV is unset.
+const nodeEnv = process.env.NODE_ENV?.trim()
+  ? process.env.NODE_ENV
+  : 'production'
 
 const resolve = {
   mainFields: ['module', 'main', 'browser'],

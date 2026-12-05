@@ -1,6 +1,6 @@
 services:
   apollo-collaboration-server:
-    image: ghcr.io/gmod/apollo-collaboration-server:${DOCKER_TAG}
+    image: ghcr.io/gmod/apollo-collaboration-server:${DOCKER_TAG:?}
     depends_on:
       mongo-node-1:
         condition: service_healthy
@@ -29,9 +29,9 @@ services:
     depends_on:
       - apollo-collaboration-server
     ports:
-      - ${PORT}:80
+      - ${PORT:?}:80
     volumes:
-      - /home/ec2-user/deployment/data-${ENVIRONMENT}/:/usr/local/apache2/htdocs/data/
+      - /home/ec2-user/deployment/data-${ENVIRONMENT:?}/:/usr/local/apache2/htdocs/data/
     restart: unless-stopped
 
   mongo-node-1:

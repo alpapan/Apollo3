@@ -38,6 +38,7 @@ export class PluginsModule {
       pluginURLs = pluginURLsFileText
         .split(/\n|\r\n|\r/)
         .map((line) => line.trim())
+        .filter((line) => line !== '')
     }
 
     const pluginsProvider: Provider = {

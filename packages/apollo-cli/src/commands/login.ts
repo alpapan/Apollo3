@@ -12,6 +12,7 @@ import { fetch } from 'undici'
 
 import { type ApolloConf, KEYS } from '../ApolloConf.js'
 import { BaseCommand } from '../baseCommand.js'
+import { envUnlessBlank } from '../env.js'
 import {
   type UserCredentials,
   createFetchErrorMessage,
@@ -72,7 +73,8 @@ need to execute this command again unless the token has expired. To setup a new 
   public async run(): Promise<void> {
     const { flags } = await this.parse(Login)
 
-    const profileName = flags.profile ?? process.env.APOLLO_PROFILE ?? 'default'
+    const profileName =
+      flags.profile ?? envUnlessBlank('APOLLO_PROFILE') ?? 'default'
     const config = this.getConfig()
     const accessType: string = config.get(`${profileName}.accessType`) as string
     const address: string =

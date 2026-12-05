@@ -1,5 +1,6 @@
 import { KEYS } from '../ApolloConf.js'
 import { BaseCommand } from '../baseCommand.js'
+import { envUnlessBlank } from '../env.js'
 
 export default class Logout extends BaseCommand<typeof Logout> {
   static summary = 'Logout of Apollo'
@@ -20,7 +21,8 @@ export default class Logout extends BaseCommand<typeof Logout> {
   public async run(): Promise<void> {
     const { flags } = await this.parse(Logout)
 
-    const profileName = flags.profile ?? process.env.APOLLO_PROFILE ?? 'default'
+    const profileName =
+      flags.profile ?? envUnlessBlank('APOLLO_PROFILE') ?? 'default'
 
     const config = this.getConfig()
     config.delete(`${profileName}.${KEYS.accessToken}`)

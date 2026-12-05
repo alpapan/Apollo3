@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-condition */
 import { KEYS } from '../ApolloConf.js'
 import { BaseCommand } from '../baseCommand.js'
+import { envUnlessBlank } from '../env.js'
 
 export default class Status extends BaseCommand<typeof Status> {
   static summary = 'View authentication status'
@@ -12,7 +13,8 @@ Note that this command does not check the validity of the access token.'
   public async run(): Promise<void> {
     const { flags } = await this.parse(Status)
 
-    const profileName = flags.profile ?? process.env.APOLLO_PROFILE ?? 'default'
+    const profileName =
+      flags.profile ?? envUnlessBlank('APOLLO_PROFILE') ?? 'default'
 
     const config = this.getConfig()
     const accessToken: string = config.get(

@@ -27,6 +27,7 @@ import mongoose from 'mongoose'
 import { AppModule } from './app.module.js'
 import { GlobalExceptionsFilter } from './global-exceptions.filter.js'
 import { ApolloLogger } from './utils/apollo-logger.service.js'
+import { resolveSessionSecret } from './utils/envValidation.js'
 import { LoggingInterceptor } from './utils/logging.interceptor.js'
 import { AuthorizationValidation } from './utils/validation/AuthorizationValidation.js'
 
@@ -35,15 +36,7 @@ const MongoDBStore = connectMongoDBSession(session)
 async function bootstrap() {
   // Can't use config service here since app doesn't exist yet, but stringified
   // configs are available in process.env
-  const {
-    CORS,
-    LOG_LEVELS,
-    MONGODB_URI,
-    MONGODB_URI_FILE,
-    PORT,
-    SESSION_SECRET,
-    SESSION_SECRET_FILE,
-  } = process.env
+  const { CORS, LOG_LEVELS, MONGODB_URI, MONGODB_URI_FILE, PORT } = process.env
   if (!CORS) {
     throw new Error('No CORS found in .env file')
   }
@@ -61,15 +54,7 @@ async function bootstrap() {
     mongodbURI = fs.readFileSync(MONGODB_URI_FILE, 'utf8').trim()
   }
 
-  let sessionSecret = SESSION_SECRET
-  if (!sessionSecret) {
-    if (!SESSION_SECRET_FILE) {
-      throw new Error(
-        'No SESSION_SECRET or SESSION_SECRET_FILE found in .env file',
-      )
-    }
-    sessionSecret = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim()
-  }
+  const sessionSecret = resolveSessionSecret(process.env)
 
   for (const [changeName, change] of Object.entries(changes)) {
     changeRegistry.registerChange(changeName, change)
@@ -94,7 +79,7 @@ async function bootstrap() {
 
   // When collecting coverage, exit cleanly on signals so V8 writes the coverage
   // data. The default signal handlers kill the process before it's written.
-  if (process.env.NODE_V8_COVERAGE) {
+  if (process.env.NODE_V8_COVERAGE?.trim()) {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
         process.exit(0)

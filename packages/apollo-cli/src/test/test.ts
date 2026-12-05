@@ -29,9 +29,11 @@ import type {
 } from '@apollo-annotation/mst'
 import { MongoClient } from 'mongodb'
 
+import { envUnlessBlank } from '../env.js'
+
 import { Shell, deleteAllChecks } from './utils.js'
 
-const apollo = process.env.APOLLO_BIN ?? 'yarn dev'
+const apollo = envUnlessBlank('APOLLO_BIN') ?? 'yarn dev'
 const P = '--profile testAdmin'
 // let client = MongoClient
 let client: MongoClient

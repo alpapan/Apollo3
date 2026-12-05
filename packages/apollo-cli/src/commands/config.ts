@@ -12,6 +12,7 @@ import {
   optionDesc,
 } from '../ApolloConf.js'
 import { BaseCommand } from '../baseCommand.js'
+import { envUnlessBlank } from '../env.js'
 import { createFetchErrorMessage, localhostToAddress } from '../utils.js'
 
 export default class ApolloConfig extends BaseCommand<typeof ApolloConfig> {
@@ -76,7 +77,8 @@ export default class ApolloConfig extends BaseCommand<typeof ApolloConfig> {
     if (args.key === undefined) {
       await this.interactiveSetup(config, flags.profile)
     } else {
-      let profileName = flags.profile ?? process.env.APOLLO_PROFILE ?? 'default'
+      let profileName =
+        flags.profile ?? envUnlessBlank('APOLLO_PROFILE') ?? 'default'
       if (flags.profile !== undefined) {
         profileName = flags.profile
       }

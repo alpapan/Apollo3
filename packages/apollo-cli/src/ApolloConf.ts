@@ -7,6 +7,7 @@ import Joi from 'joi'
 import { type RequestInit, fetch } from 'undici'
 import YAML from 'yaml'
 
+import { envUnlessBlank } from './env.js'
 import { createFetchErrorMessage, localhostToAddress } from './utils.js'
 
 export class ConfigError extends Error {}
@@ -67,13 +68,9 @@ export function optionDesc(): string[] {
 
 export class ApolloConf extends Conf {
   constructor(configFile: string) {
-    let APOLLO_DISABLE_CONFIG_CREATE = false
-    if (
-      process.env.APOLLO_DISABLE_CONFIG_CREATE !== undefined &&
-      process.env.APOLLO_DISABLE_CONFIG_CREATE !== '0'
-    ) {
-      APOLLO_DISABLE_CONFIG_CREATE = true
-    }
+    const disableSetting = envUnlessBlank('APOLLO_DISABLE_CONFIG_CREATE')
+    const APOLLO_DISABLE_CONFIG_CREATE =
+      disableSetting !== undefined && disableSetting !== '0'
     if (APOLLO_DISABLE_CONFIG_CREATE && !fs.existsSync(configFile)) {
       throw new ConfigError(
         'Configuration file does not exist yet, please create it as an empty file first.',

@@ -24,6 +24,7 @@ import {
 } from 'undici'
 
 import { ApolloConf, ConfigError } from './ApolloConf.js'
+import { envUnlessBlank } from './env.js'
 import {
   createFetchErrorMessage,
   filterJsonList,
@@ -74,7 +75,7 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
     configFile ??= path.join(this.config.configDir, 'config.yml')
     const apolloConfig = new ApolloConf(configFile)
     const { profile } = this.flags
-    const profileName = process.env.APOLLO_PROFILE ?? profile ?? 'default'
+    const profileName = envUnlessBlank('APOLLO_PROFILE') ?? profile ?? 'default'
     if (
       this.id !== 'config' &&
       !apolloConfig.getProfileNames().includes(profileName)
@@ -94,7 +95,7 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
     const { profile } = this.flags
     const config: ApolloConf = this.getConfig()
 
-    const profileName = process.env.APOLLO_PROFILE ?? profile ?? 'default'
+    const profileName = envUnlessBlank('APOLLO_PROFILE') ?? profile ?? 'default'
 
     return config.getAccess(profileName)
   }
