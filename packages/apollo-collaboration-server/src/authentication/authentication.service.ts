@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-condition */
+import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 
 import type { JWTPayload } from '@apollo-annotation/shared'
@@ -36,7 +37,8 @@ interface ConfigValues {
   ALLOW_GUEST_USER: boolean
   DEFAULT_NEW_USER_ROLE: Role
   ALLOW_ROOT_USER: boolean
-  ROOT_USER_PASSWORD: string
+  ROOT_USER_PASSWORD?: string
+  ROOT_USER_PASSWORD_FILE?: string
   CURATORIUM_EXCHANGE_SECRET: string
 }
 
@@ -95,6 +97,7 @@ export interface CustomAuthHandler {
 export class AuthenticationService {
   private readonly logger = new Logger(AuthenticationService.name)
   private defaultNewUserRole: Role
+  private readonly rootPassword: string | undefined
 
   constructor(
     private readonly usersService: UsersService,
@@ -105,6 +108,29 @@ export class AuthenticationService {
     this.defaultNewUserRole = configService.get('DEFAULT_NEW_USER_ROLE', {
       infer: true,
     })
+    this.rootPassword = this.readRootPassword()
+  }
+
+  /**
+   * The ROOT user's password: ROOT_USER_PASSWORD, or the trimmed content of
+   * ROOT_USER_PASSWORD_FILE. Neither is read unless ALLOW_ROOT_USER is true.
+   *
+   * @throws Error when the password file cannot be read.
+   */
+  private readRootPassword() {
+    if (!this.configService.get('ALLOW_ROOT_USER', { infer: true })) {
+      return
+    }
+    const password = this.configService.get('ROOT_USER_PASSWORD', {
+      infer: true,
+    })
+    if (password) {
+      return password
+    }
+    const file = this.configService.get('ROOT_USER_PASSWORD_FILE', {
+      infer: true,
+    })
+    return file ? readFileSync(file, 'utf8').trim() : undefined
   }
 
   handleRedirect(req: RequestWithUserToken) {
@@ -267,14 +293,11 @@ export class AuthenticationService {
     const allowRootUser = this.configService.get('ALLOW_ROOT_USER', {
       infer: true,
     })
-    const rootPassword = this.configService.get('ROOT_USER_PASSWORD', {
-      infer: true,
-    })
     if (
       allowRootUser &&
-      typeof rootPassword === 'string' &&
-      rootPassword !== '' &&
-      password === rootPassword
+      typeof this.rootPassword === 'string' &&
+      this.rootPassword !== '' &&
+      password === this.rootPassword
     ) {
       return this.logIn(ROOT_USER_NAME, ROOT_USER_EMAIL)
     }
