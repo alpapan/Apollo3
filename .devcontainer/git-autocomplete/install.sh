@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# A blank (empty or whitespace-only) UPDATE_RC counts as unset.
+[[ "${UPDATE_RC-}" == *[![:space:]]* ]] || unset UPDATE_RC
 UPDATE_RC="${UPDATE_RC:-"true"}"
 AUTOCOMPLETE_SOURCE="source /usr/share/bash-completion/completions/git"
 

@@ -5,10 +5,13 @@
 # project instead. TMPDIR has no fallback: unset halts.
 #
 # Usage: ENV=test bash scripts/check_jest_cache_outside_tmpdir.sh
-# Exit: 0 when the private TMPDIR holds no jest_* entry; 1 when it does; 64 when TMPDIR is
-# unset; 70 when the private directory cannot be created.
+# Exit: 0 when the private TMPDIR holds no jest_* entry; 1 when it does, or when TMPDIR is
+# unset or blank; 70 when the private directory cannot be created.
 
 set -u
+
+# A blank (empty or whitespace-only) TMPDIR counts as unset.
+[[ "${TMPDIR-}" == *[![:space:]]* ]] || unset TMPDIR
 
 : "${TMPDIR:?TMPDIR must be set}"
 

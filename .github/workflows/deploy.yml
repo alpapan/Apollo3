@@ -124,7 +124,23 @@ jobs:
           PORT: ${{ vars.PORT }}
         working-directory: .github/workflows/deploy
         run: |
-          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site down
+          # Compose counts a whitespace-only value as set: refuse a blank
+          # required setting before anything is taken down, and empty a blank
+          # optional one so that compose.yml leaves it unset in the server.
+          for name in DOCKER_TAG ENVIRONMENT JWT_SECRET PORT ROOT_USER_PASSWORD SESSION_SECRET URL; do
+            if [[ ${!name} != *[![:space:]]* ]]; then
+              echo "$name is blank: set it to a non-blank value" >&2
+              exit 1
+            fi
+          done
+          for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
+            if [[ ${!name} != *[![:space:]]* ]]; then
+              export "$name="
+            fi
+          done
+          # --remove-orphans also removes a container, and the settings it holds,
+          # whose service is absent from compose.yml.
+          docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site down --remove-orphans
           docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site pull
           docker --context ${{ inputs.environment }} compose --project-name apollo-demo-${{ inputs.environment }}-site up --build --detach --wait --wait-timeout 120
   deploy_local:

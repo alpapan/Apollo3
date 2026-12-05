@@ -26,8 +26,9 @@
     "prepack": "yarn build && oclif manifest && oclif readme && prettier --write README.md",
     "postpack": "shx rm -f oclif.manifest.json",
     "prepare": "yarn build",
-    "test": "yarn tsx src/test/test.ts",
-    "test:ci": "yarn tsx src/test/test.ts",
+    "test": "yarn test:unit && yarn tsx src/test/test.ts",
+    "test:ci": "yarn test:unit && yarn tsx src/test/test.ts",
+    "test:unit": "yarn tsx --test src/test/blankEnv.spec.ts",
     "test:ci:coverage": "NODE_V8_COVERAGE=$PROJECT_CWD/coverage/tmp/cli APOLLO_BIN=\"node $PROJECT_CWD/packages/apollo-cli/bin/run.js\" tsx src/test/test.ts",
     "version": "oclif readme --multi --dir ../website/docs/03-guides/04-cli/ && oclif readme && git add README.md"
   },

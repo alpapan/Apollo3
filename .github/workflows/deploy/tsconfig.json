@@ -1,0 +1,5 @@
+{
+  // Gives ESLint's type-aware rules a project for the tests beside compose.yml
+  "extends": "../../../tsconfig.node.json",
+  "include": ["./*.mjs"],
+}
