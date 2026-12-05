@@ -1,7 +1,9 @@
+import crypto from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { jest } from '@jest/globals'
 import { UnauthorizedException } from '@nestjs/common'
 import jwt from 'jsonwebtoken'
 
@@ -138,4 +140,44 @@ describe('AuthenticationService.rootLogin with ROOT_USER_PASSWORD_FILE', () => {
       makeAuthenticationService({ ROOT_USER_PASSWORD_FILE: missing }),
     ).not.toThrow()
   })
+})
+
+function rootService() {
+  return makeAuthenticationService({
+    ALLOW_ROOT_USER: true,
+    ROOT_USER_PASSWORD: 'correct-password',
+  }).service
+}
+
+describe('AuthenticationService.rootLogin password comparison', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it.each(['correct-passworD', 'c', 'correct-password-and-more'])(
+    'compares %j in constant time, over inputs of equal length',
+    async (attempt) => {
+      const compare = jest.spyOn(crypto, 'timingSafeEqual')
+      const service = rootService()
+
+      await expect(service.rootLogin(attempt)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      )
+
+      expect(
+        compare.mock.calls.map(
+          ([given, expected]) => given.byteLength === expected.byteLength,
+        ),
+      ).toEqual([true])
+    },
+  )
+
+  it.each([undefined, 42, ['correct-password']])(
+    'refuses a password that is not text: %j',
+    async (attempt) => {
+      await expect(
+        rootService().rootLogin(attempt as unknown as string),
+      ).rejects.toBeInstanceOf(UnauthorizedException)
+    },
+  )
 })

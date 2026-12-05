@@ -112,6 +112,7 @@ export const validationSchema = Joi.object(settings)
   .xor('JWT_SECRET', 'JWT_SECRET_FILE')
   .xor('SESSION_SECRET', 'SESSION_SECRET_FILE')
   .oxor('PLUGIN_URLS', 'PLUGIN_URLS_FILE')
+  .oxor('ROOT_USER_PASSWORD', 'ROOT_USER_PASSWORD_FILE')
 
 /**
  * Delete the blank settings, and blank Node variables, from an environment. A

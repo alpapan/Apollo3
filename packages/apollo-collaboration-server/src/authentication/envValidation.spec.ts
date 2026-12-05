@@ -84,6 +84,16 @@ describe('validationSchema', () => {
     )
   })
 
+  it('refuses a root password together with a root password file', () => {
+    expect(
+      validate({
+        ...COMPLETE,
+        ROOT_USER_PASSWORD: PLACEHOLDER,
+        ROOT_USER_PASSWORD_FILE: 'root-password.txt',
+      }),
+    ).toHaveProperty('error')
+  })
+
   it('accepts a plugin list file without a plugin list', () => {
     expect(
       validate({ ...COMPLETE, PLUGIN_URLS_FILE: 'plugins.txt' }),

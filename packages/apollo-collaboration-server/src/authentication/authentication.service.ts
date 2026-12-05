@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-condition */
+import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 
@@ -91,6 +92,18 @@ export interface CustomAuthHandler {
     request: Request,
     redirectUri?: string,
   ) => Promise<AuthHandlerRedirect | AuthHandlerUser>
+}
+
+function sha256(value: string) {
+  return crypto.createHash('sha256').update(value).digest()
+}
+
+/**
+ * Compares two secrets in constant time. Their SHA-256 digests are compared, so
+ * the inputs may differ in length.
+ */
+function isSameSecret(given: string, expected: string) {
+  return crypto.timingSafeEqual(sha256(given), sha256(expected))
 }
 
 @Injectable()
@@ -295,9 +308,9 @@ export class AuthenticationService {
     })
     if (
       allowRootUser &&
-      typeof this.rootPassword === 'string' &&
-      this.rootPassword !== '' &&
-      password === this.rootPassword
+      this.rootPassword &&
+      typeof password === 'string' &&
+      isSameSecret(password, this.rootPassword)
     ) {
       return this.logIn(ROOT_USER_NAME, ROOT_USER_EMAIL)
     }
