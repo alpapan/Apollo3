@@ -5,14 +5,27 @@
  */
 
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, test } from 'node:test'
+import {
+  type TestContext,
+  after,
+  afterEach,
+  before,
+  beforeEach,
+  describe,
+  test,
+} from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { Config } from '@oclif/core'
+
 import { ApolloConf, ConfigError } from '../ApolloConf.js'
+import ConfigCommand from '../commands/config.js'
+import Login from '../commands/login.js'
+import Logout from '../commands/logout.js'
+import Status from '../commands/status.js'
 
 const PACKAGE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -66,32 +79,63 @@ void describe('APOLLO_DISABLE_CONFIG_CREATE', () => {
   })
 })
 
-function apollo(profile: string, ...args: string[]) {
-  const result = spawnSync(
-    process.execPath,
-    ['--import', 'tsx', 'bin/dev.js', ...args, '--config-file', configFile],
-    {
-      cwd: PACKAGE_DIR,
-      env: { ...process.env, APOLLO_PROFILE: profile },
-      encoding: 'utf8',
-      timeout: 14_000,
-    },
-  )
-  return `${result.stdout}${result.stderr}`
-}
-
-const COMMANDS: { name: string; args: string[]; says: RegExp }[] = [
-  { name: 'status', args: ['status'], says: /default: Logged in/ },
+const COMMANDS = [
+  { name: 'status', command: Status, args: [], says: /default: Logged in/ },
   {
     name: 'config',
-    args: ['config', 'address'],
+    command: ConfigCommand,
+    args: ['address'],
     says: /http:\/\/127\.0\.0\.1:1/,
   },
-  { name: 'login', args: ['login', '--force'], says: /Undefined access type/ },
-  { name: 'logout', args: ['logout'], says: /^$/ },
+  {
+    name: 'login',
+    command: Login,
+    args: ['--force'],
+    says: /Undefined access type/,
+  },
+  { name: 'logout', command: Logout, args: [], says: /^$/ },
 ]
 
 void describe('a blank APOLLO_PROFILE', () => {
+  const original = process.env.APOLLO_PROFILE
+  let oclif: Config
+
+  before(async () => {
+    oclif = await Config.load(PACKAGE_DIR)
+  })
+
+  after(() => {
+    setEnv('APOLLO_PROFILE', original)
+  })
+
+  // Runs the command in this process: starting the client afresh for each case
+  // takes most of the per-test time limit. Output is taken from the console, as
+  // the test runner reports over process.stdout.
+  async function apollo(
+    t: TestContext,
+    profile: string,
+    command: (typeof COMMANDS)[number]['command'],
+    args: string[],
+  ) {
+    setEnv('APOLLO_PROFILE', profile)
+    const said: string[] = []
+    for (const stream of ['log', 'error'] as const) {
+      t.mock.method(console, stream, (...parts: unknown[]) => {
+        said.push(parts.join(' '))
+      })
+    }
+    // A failing command sets the exit code of the process running it
+    const { exitCode } = process
+    try {
+      await command.run([...args, '--config-file', configFile], oclif)
+    } catch (error) {
+      said.push((error as Error).message)
+    } finally {
+      process.exitCode = exitCode
+    }
+    return said.join('\n')
+  }
+
   beforeEach(() => {
     fs.writeFileSync(
       configFile,
@@ -99,13 +143,13 @@ void describe('a blank APOLLO_PROFILE', () => {
     )
   })
 
-  for (const { name, args, says } of COMMANDS) {
+  for (const { name, command, args, says } of COMMANDS) {
     for (const blank of BLANKS) {
       void test(
         `leaves ${name} on the default profile when it holds ${JSON.stringify(blank)}`,
         TIMEOUT,
-        () => {
-          assert.match(apollo(blank, ...args), says)
+        async (t: TestContext) => {
+          assert.match(await apollo(t, blank, command, args), says)
           assert.equal(
             fs.readFileSync(configFile, 'utf8').includes('accessToken: token'),
             name !== 'logout',
@@ -119,9 +163,9 @@ void describe('a blank APOLLO_PROFILE', () => {
     void test(
       `leaves the --profile choice in force when it holds ${JSON.stringify(blank)}`,
       TIMEOUT,
-      () => {
+      async (t: TestContext) => {
         assert.match(
-          apollo(blank, 'status', '--profile', 'other'),
+          await apollo(t, blank, Status, ['--profile', 'other']),
           /other: Logged out/,
         )
       },
