@@ -9,7 +9,7 @@
  * USAGE
  * From package root directory (`packages/apollo-cli`). Run all tests:
  *
- * yarn test:cli
+ * yarn test
  *
  * Run only matching pattern:
  *
