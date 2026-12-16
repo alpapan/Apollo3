@@ -16,7 +16,7 @@ $ npm install -g @apollo-annotation/cli
 $ apollo COMMAND
 running command...
 $ apollo (--version)
-@apollo-annotation/cli/1.1.3 linux-x64 node-v24.14.1
+@apollo-annotation/cli/1.3.1 linux-x64 node-v26.12.1
 $ apollo --help [COMMAND]
 USAGE
   $ apollo COMMAND
@@ -65,6 +65,7 @@ USAGE
 - [`apollo refseq add-alias INPUT-FILE`](#apollo-refseq-add-alias-input-file)
 - [`apollo refseq get`](#apollo-refseq-get)
 - [`apollo status`](#apollo-status)
+- [`apollo user add`](#apollo-user-add)
 - [`apollo user get`](#apollo-user-get)
 
 ## `apollo assembly add-from-fasta INPUT`
@@ -110,7 +111,7 @@ EXAMPLES
 
   Local file with editable sequence does not require compression and indexing:
 
-    $ apollo assembly add-from-fasta genome.fa -a myAssembly
+    $ apollo assembly add-from-fasta genome.fa -e -a myAssembly
 
   From external source assuming there are also indexes https://.../genome.fa.gz.fai and https://.../genome.fa.gz.gzi:
 
@@ -118,7 +119,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/assembly/add-from-fasta.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/add-from-fasta.ts)_
+[src/commands/assembly/add-from-fasta.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/add-from-fasta.ts)_
 
 ## `apollo assembly add-from-gff INPUT-FILE`
 
@@ -158,7 +159,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/assembly/add-from-gff.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/add-from-gff.ts)_
+[src/commands/assembly/add-from-gff.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/add-from-gff.ts)_
 
 ## `apollo assembly check`
 
@@ -202,7 +203,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/assembly/check.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/check.ts)_
+[src/commands/assembly/check.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/check.ts)_
 
 ## `apollo assembly delete`
 
@@ -231,7 +232,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/assembly/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/delete.ts)_
+[src/commands/assembly/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/delete.ts)_
 
 ## `apollo assembly get`
 
@@ -254,7 +255,7 @@ DESCRIPTION
 ```
 
 _See code:
-[src/commands/assembly/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/get.ts)_
+[src/commands/assembly/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/get.ts)_
 
 ## `apollo assembly sequence`
 
@@ -290,7 +291,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/assembly/sequence.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/assembly/sequence.ts)_
+[src/commands/assembly/sequence.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/assembly/sequence.ts)_
 
 ## `apollo change get`
 
@@ -315,7 +316,7 @@ DESCRIPTION
 ```
 
 _See code:
-[src/commands/change/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/change/get.ts)_
+[src/commands/change/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/change/get.ts)_
 
 ## `apollo config [KEY] [VALUE]`
 
@@ -369,7 +370,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/config.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/config.ts)_
+[src/commands/config.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/config.ts)_
 
 ## `apollo export gff3 ASSEMBLY`
 
@@ -398,7 +399,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/export/gff3.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/export/gff3.ts)_
+[src/commands/export/gff3.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/export/gff3.ts)_
 
 ## `apollo feature add [FEATURE-JSON]`
 
@@ -455,7 +456,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/add.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/add.ts)_
+[src/commands/feature/add.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/add.ts)_
 
 ## `apollo feature add-child`
 
@@ -488,7 +489,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/add-child.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/add-child.ts)_
+[src/commands/feature/add-child.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/add-child.ts)_
 
 ## `apollo feature check`
 
@@ -523,7 +524,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/check.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/check.ts)_
+[src/commands/feature/check.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/check.ts)_
 
 ## `apollo feature copy`
 
@@ -556,7 +557,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/copy.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/copy.ts)_
+[src/commands/feature/copy.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/copy.ts)_
 
 ## `apollo feature delete`
 
@@ -581,7 +582,7 @@ DESCRIPTION
 ```
 
 _See code:
-[src/commands/feature/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/delete.ts)_
+[src/commands/feature/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/delete.ts)_
 
 ## `apollo feature edit`
 
@@ -624,7 +625,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/edit.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/edit.ts)_
+[src/commands/feature/edit.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/edit.ts)_
 
 ## `apollo feature edit-attribute`
 
@@ -666,7 +667,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/edit-attribute.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/edit-attribute.ts)_
+[src/commands/feature/edit-attribute.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/edit-attribute.ts)_
 
 ## `apollo feature edit-coords`
 
@@ -702,7 +703,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/edit-coords.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/edit-coords.ts)_
+[src/commands/feature/edit-coords.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/edit-coords.ts)_
 
 ## `apollo feature edit-type`
 
@@ -727,7 +728,7 @@ DESCRIPTION
 ```
 
 _See code:
-[src/commands/feature/edit-type.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/edit-type.ts)_
+[src/commands/feature/edit-type.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/edit-type.ts)_
 
 ## `apollo feature get`
 
@@ -736,7 +737,7 @@ Get features in assembly, reference sequence or genomic window
 ```
 USAGE
   $ apollo feature get [--profile <value>] [--config-file <value>] [--timeout <value>] [-a <value>] [-r <value>]
-    [-s <value>] [-e <value>]
+    [-s <value>] [-e <value>] [--include-checks]
 
 FLAGS
   -a, --assembly=<value>     Find input reference sequence in this assembly
@@ -744,6 +745,7 @@ FLAGS
   -r, --refseq=<value>       Reference sequence. If unset, query all sequences
   -s, --start=<value>        [default: 1] Start coordinate (1-based)
       --config-file=<value>  Use this config file (mostly for testing)
+      --include-checks       Output [features, checks] instead of only features
       --profile=<value>      Use credentials from this profile
       --timeout=<value>      [default: 1h] Timeout for each request to the server
 
@@ -759,10 +761,14 @@ EXAMPLES
   named chr1:
 
     $ apollo feature get -a myAssembly -r chr1 -s 1 -e 1000
+
+  Get features and validation checks as [features, checks]:
+
+    $ apollo feature get -a myAssembly --include-checks
 ```
 
 _See code:
-[src/commands/feature/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/get.ts)_
+[src/commands/feature/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/get.ts)_
 
 ## `apollo feature get-id`
 
@@ -791,7 +797,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/get-id.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/get-id.ts)_
+[src/commands/feature/get-id.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/get-id.ts)_
 
 ## `apollo feature get-indexed-id ID`
 
@@ -825,7 +831,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/get-indexed-id.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/get-indexed-id.ts)_
+[src/commands/feature/get-indexed-id.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/get-indexed-id.ts)_
 
 ## `apollo feature import INPUT-FILE`
 
@@ -859,7 +865,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/import.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/import.ts)_
+[src/commands/feature/import.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/import.ts)_
 
 ## `apollo feature search`
 
@@ -911,7 +917,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/feature/search.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/feature/search.ts)_
+[src/commands/feature/search.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/feature/search.ts)_
 
 ## `apollo file delete`
 
@@ -939,7 +945,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/file/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/file/delete.ts)_
+[src/commands/file/delete.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/file/delete.ts)_
 
 ## `apollo file download`
 
@@ -968,7 +974,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/file/download.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/file/download.ts)_
+[src/commands/file/download.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/file/download.ts)_
 
 ## `apollo file get`
 
@@ -996,7 +1002,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/file/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/file/get.ts)_
+[src/commands/file/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/file/get.ts)_
 
 ## `apollo file upload INPUT-FILE`
 
@@ -1034,7 +1040,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/file/upload.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/file/upload.ts)_
+[src/commands/file/upload.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/file/upload.ts)_
 
 ## `apollo help [COMMAND]`
 
@@ -1102,7 +1108,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/jbrowse/desktop.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/jbrowse/desktop.ts)_
+[src/commands/jbrowse/desktop.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/jbrowse/desktop.ts)_
 
 ## `apollo jbrowse get-config`
 
@@ -1129,7 +1135,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/jbrowse/get-config.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/jbrowse/get-config.ts)_
+[src/commands/jbrowse/get-config.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/jbrowse/get-config.ts)_
 
 ## `apollo jbrowse set-config INPUTFILE`
 
@@ -1159,7 +1165,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/jbrowse/set-config.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/jbrowse/set-config.ts)_
+[src/commands/jbrowse/set-config.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/jbrowse/set-config.ts)_
 
 ## `apollo login`
 
@@ -1168,16 +1174,16 @@ Login to Apollo
 ```
 USAGE
   $ apollo login [--profile <value>] [--config-file <value>] [--timeout <value>] [-a <value>] [-u <value>]
-    [-p <value>] [-f] [--port <value>]
+    [-p <value>] [-f] [--browser]
 
 FLAGS
   -a, --address=<value>      Address of Apollo server
   -f, --force                Force re-authentication even if user is already logged in
   -p, --password=<value>     Password for <username>
   -u, --username=<value>     Username for root login
+      --[no-]browser         Try to open the login URL in a browser on this computer. Use --no-browser to only print the
+                             URL.
       --config-file=<value>  Use this config file (mostly for testing)
-      --port=<value>         [default: 3000] Get token by listening to this port number (usually this is >= 1024 and <
-                             65536)
       --profile=<value>      Use credentials from this profile
       --timeout=<value>      [default: 1h] Timeout for each request to the server
 
@@ -1188,6 +1194,10 @@ DESCRIPTION
   been saved in the configuration file, users do not normally need to execute this command again unless the token has
   expired. To setup a new profile use "apollo config"
 
+  For login types that sign in with a browser (e.g. Google, Microsoft, or another OpenID Connect provider), this command
+  prints a URL and a code. Open the URL in a browser on any computer, check that the code matches, and sign in. This
+  works even when running the command on a remote server, e.g. over SSH.
+
 EXAMPLES
   The most basic and probably most typical usage is to login using the default profile in configuration file:
 
@@ -1196,10 +1206,14 @@ EXAMPLES
   Login with a different profile:
 
     $ apollo login --profile my-profile
+
+  Print the login URL without trying to open a browser on this computer, e.g. when it's a remote server:
+
+    $ apollo login --no-browser
 ```
 
 _See code:
-[src/commands/login.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/login.ts)_
+[src/commands/login.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/login.ts)_
 
 ## `apollo logout`
 
@@ -1230,7 +1244,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/logout.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/logout.ts)_
+[src/commands/logout.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/logout.ts)_
 
 ## `apollo refseq add-alias INPUT-FILE`
 
@@ -1262,7 +1276,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/refseq/add-alias.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/refseq/add-alias.ts)_
+[src/commands/refseq/add-alias.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/refseq/add-alias.ts)_
 
 ## `apollo refseq get`
 
@@ -1295,7 +1309,7 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/refseq/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/refseq/get.ts)_
+[src/commands/refseq/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/refseq/get.ts)_
 
 ## `apollo status`
 
@@ -1314,11 +1328,49 @@ DESCRIPTION
   View authentication status
 
   This command returns "<profile>: Logged in" if the selected profile has an access token and "<profile>: Logged out"
-  otherwise.Note that this command does not check the validity of the access token.
+  otherwise. When the token identifies the user, returns "<profile>: Logged in as <username> <<email>>" (or just the
+  username or email if only one is available). If the token has expired, " (token expired)" is appended. Note that this
+  command does not check with the server whether the access token is valid.
 ```
 
 _See code:
-[src/commands/status.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/status.ts)_
+[src/commands/status.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/status.ts)_
+
+## `apollo user add`
+
+Add a user by email before they have logged in
+
+```
+USAGE
+  $ apollo user add -e <value> [--profile <value>] [--config-file <value>] [--timeout <value>] [-r
+    admin|user|readOnly|none]
+
+FLAGS
+  -e, --email=<value>        (required) Email of the user to add
+  -r, --role=<option>        [default: user] Role of the user to add
+                             <options: admin|user|readOnly|none>
+      --config-file=<value>  Use this config file (mostly for testing)
+      --profile=<value>      Use credentials from this profile
+      --timeout=<value>      [default: 1h] Timeout for each request to the server
+
+DESCRIPTION
+  Add a user by email before they have logged in
+
+  The user is created without a username, which is filled in when they log in for the first time. They will have the
+  given role when they log in.
+
+EXAMPLES
+  Add a user with the default "user" role:
+
+    $ apollo user add -e jane.doe@example.com
+
+  Add a user with the "readOnly" role:
+
+    $ apollo user add -e jane.doe@example.com -r readOnly
+```
+
+_See code:
+[src/commands/user/add.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/user/add.ts)_
 
 ## `apollo user get`
 
@@ -1355,6 +1407,6 @@ EXAMPLES
 ```
 
 _See code:
-[src/commands/user/get.ts](https://github.com/GMOD/Apollo3/blob/v1.1.3/packages/apollo-cli/src/commands/user/get.ts)_
+[src/commands/user/get.ts](https://github.com/GMOD/Apollo3/blob/v1.3.1/packages/apollo-cli/src/commands/user/get.ts)_
 
 <!-- commandsstop -->

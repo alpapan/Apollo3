@@ -2,8 +2,11 @@
 
 declare namespace Cypress {
   interface Chainable {
+    deleteIndexedDatabases(): Chainable<void>
     addOntologies(): Chainable<void>
+    preloadSequenceOntology(): Chainable<void>
     loginAsGuest(): Chainable<void>
+    openLocalApollo(): Chainable<void>
     deleteAssemblies(): Chainable<void>
     selectFromTrackMenu(menuItemNameOrPath: string | string[]): Chainable<void>
     selectFromApolloMenu(menuItemNameOrPath: string | string[]): Chainable<void>
@@ -33,7 +36,8 @@ declare namespace Cypress {
     importFeatures(
       gffFile: string,
       assemblyName: string,
-      deleteExistingFeatures: boolean | undefined,
+      hasExistingFeatures?: boolean,
+      deleteExistingFeatures?: boolean,
     ): Chainable<void>
     closeSearchBox(): Chainable<void>
     refreshTableEditor(): Chainable<void>

@@ -30,8 +30,9 @@ SESSION_SECRET=g9fGaRuw06T7hs960Tm7KYyfcFaYEIaG9jfFnVEQ4QyFXmq7
 # SESSION_SECRET_FILE=/run/secrets/session-secret
 
 ##############################################################################
-## To enable users to log in, you need either (or both) Google or Microsoft ##
-## OAuth configured. Without them, only userless guest access is possible.  ##
+## To enable users to log in, you need at least one login provider (Google, ##
+## Microsoft, or another OpenID Connect provider) configured. Without one,  ##
+## only userless guest access is possible.                                  ##
 ##############################################################################
 
 # Google client id and secret.
@@ -49,6 +50,25 @@ MICROSOFT_CLIENT_ID=client_id_here
 MICROSOFT_CLIENT_SECRET=client_secret_here
 # Alternatively, can be a path to a file with the client secret
 # MICROSOFT_CLIENT_SECRET_FILE=/run/secrets/microsoft-client-secret
+# Optionally, only allow Microsoft accounts from a single organization by giving
+# its directory (tenant) ID. Defaults to "common", which allows any account.
+# MICROSOFT_TENANT=your_tenant_id
+
+# Other OpenID Connect login providers. A comma-separated list of names, each of
+# which is configured with OIDC_<NAME>_* keys, where <NAME> is the name in upper
+# case. The redirect URI to register with the provider is {URL}/auth/<name>.
+# OIDC_PROVIDERS=keycloak
+# OIDC_KEYCLOAK_ISSUER=https://sso.example.org/realms/apollo
+# OIDC_KEYCLOAK_CLIENT_ID=client_id_here
+# Alternatively, can be a path to a file with the client ID
+# OIDC_KEYCLOAK_CLIENT_ID_FILE=/run/secrets/keycloak-client-id
+# OIDC_KEYCLOAK_CLIENT_SECRET=client_secret_here
+# Alternatively, can be a path to a file with the client secret
+# OIDC_KEYCLOAK_CLIENT_SECRET_FILE=/run/secrets/keycloak-client-secret
+# Optional, text for the login button, e.g. "Sign in with University SSO"
+# OIDC_KEYCLOAK_DISPLAY_NAME=University SSO
+# Optional, space-separated scopes to request. Defaults to "openid email profile"
+# OIDC_KEYCLOAK_SCOPES=openid email profile
 
 ##############
 ## OPTIONAL ##
@@ -87,6 +107,17 @@ MICROSOFT_CLIENT_SECRET=client_secret_here
 # Defaults to none
 # DEFAULT_NEW_USER_ROLE=none
 
+# Email of the user who will be the first administrator. If set, this user is
+# made an admin, and nobody else (except the root user) can log in until this
+# user has logged in for the first time. If not set, the first user to log in
+# is made an admin.
+# INITIAL_ADMIN_EMAIL=admin@example.com
+
+# Whether to only allow users an admin has added (or who have already logged in
+# before) to log in. If true, logins from anyone else are rejected and no user
+# is created for them. Defaults to false
+# ONLY_ALLOW_APPROVED_USERS=false
+
 # Whether to broadcast users locations, defaults to true
 # BROADCAST_USER_LOCATION=true
 
@@ -113,4 +144,10 @@ MICROSOFT_CLIENT_SECRET=client_secret_here
 
 # HTTP/HTTPS proxy for OAuth requests, if your server is behind a proxy
 # OAUTH_HTTP_PROXY=http://proxy.example.com:8080
+
+# Comma-separated list of other origins that logins may redirect back to with
+# the user's token. Logins can always redirect back to the origin of URL and to
+# this computer (localhost), so this is only needed if JBrowse is served from a
+# different origin than Apollo, e.g. a different domain or port.
+# ALLOWED_REDIRECT_ORIGINS=https://jbrowse.example.org
 ```

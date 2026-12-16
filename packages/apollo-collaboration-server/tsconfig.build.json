@@ -6,5 +6,8 @@
     "dist",
     "**/*spec.ts",
     "**/*.test-support.ts",
+    // Only used to generate the OpenAPI document, see tsconfig.openapi.json
+    "src/openapi.ts",
+    "src/openapi-metadata.ts",
   ],
 }

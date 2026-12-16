@@ -1,5 +1,3 @@
-/** @type {import('rolldown').RolldownOptions} */
-
 import globals from '@jbrowse/core/ReExports/list'
 
 import { createRolldownConfig } from './createRolldownConfig.mjs'

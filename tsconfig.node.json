@@ -36,6 +36,7 @@
 
     "composite": true,
     "allowJs": true,
+    "checkJs": true,
     "noEmit": true,
   },
   "include": [
@@ -46,6 +47,7 @@
     "./*.cjs",
     "./.*.cjs",
     "./scripts/*.ts",
+    "./packages/apollo-collaboration-server/scripts/*.ts",
     "./.husky/*.cjs",
   ],
   "exclude": ["./.pnp.cjs"],

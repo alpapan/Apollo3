@@ -23,7 +23,11 @@ import type ApolloPluginConfigurationSchema from '../config'
 import type { ApolloRootModel } from '../types'
 
 import OntologyStore, { type OntologyStoreOptions } from './OntologyStore'
-import { applyPrefixes, expandPrefixes } from './OntologyStore/prefixes'
+import {
+  applyPrefixes,
+  defaultPrefixes,
+  expandPrefixes,
+} from './OntologyStore/prefixes'
 import {
   type OntologyTerm,
   defaultTextIndexFields,
@@ -41,7 +45,10 @@ export const OntologyRecordType = types
   })
   .volatile((_self) => ({
     dataStore: undefined as undefined | OntologyStore,
-    startedEquivalentTypeRequests: new Set<string>(),
+    equivalentTypeRequests: new Map<string, Promise<void>>(),
+    // Keyed by the equivalent types' snapshot, which is replaced whenever the
+    // types change, so a cached set never goes stale
+    equivalentTypeSets: new WeakMap<readonly string[], Set<string>>(),
   }))
   .actions((self) => ({
     /** does nothing, just used to access the model to force its lifecycle hooks to run */
@@ -68,16 +75,12 @@ export const OntologyRecordType = types
       self.equivalentTypes.set(type, equivalentTypes)
     },
   }))
-  .actions((self) => ({
-    loadEquivalentTypes: flow(function* loadEquivalentTypes(type: string) {
-      if (!self.dataStore) {
-        return
-      }
-      if (self.startedEquivalentTypeRequests.has(type)) {
-        return
-      }
-      self.startedEquivalentTypeRequests.add(type)
-      const terms = (yield self.dataStore.getTermsWithLabelOrSynonym(
+  .actions((self) => {
+    const fetchEquivalentTypes = flow(function* fetchEquivalentTypes(
+      dataStore: OntologyStore,
+      type: string,
+    ) {
+      const terms = (yield dataStore.getTermsWithLabelOrSynonym(
         type,
       )) as unknown as OntologyTerm[]
       const equivalents: string[] = terms
@@ -86,8 +89,27 @@ export const OntologyRecordType = types
       if (isAlive(self)) {
         self.setEquivalentTypes(type, equivalents)
       }
-    }),
-  }))
+    })
+    return {
+      /**
+       * Load the types equivalent to `type` so `isTypeOf` can use them.
+       * Resolves once they're loaded, even if another caller started loading
+       * them first.
+       */
+      loadEquivalentTypes(type: string): Promise<void> {
+        const { dataStore } = self
+        if (!dataStore || self.equivalentTypes.has(type)) {
+          return Promise.resolve()
+        }
+        let request = self.equivalentTypeRequests.get(type)
+        if (!request) {
+          request = fetchEquivalentTypes(dataStore, type)
+          self.equivalentTypeRequests.set(type, request)
+        }
+        return request
+      },
+    }
+  })
   .actions((self) => ({
     afterCreate() {
       autorun((reaction) => {
@@ -100,6 +122,7 @@ export const OntologyRecordType = types
         void self.loadEquivalentTypes('pseudogenic_transcript')
         void self.loadEquivalentTypes('CDS')
         void self.loadEquivalentTypes('mRNA')
+        void self.loadEquivalentTypes('exon')
         reaction.dispose()
       })
     },
@@ -120,7 +143,15 @@ export const OntologyRecordType = types
         void self.loadEquivalentTypes(typeOf)
         return false
       }
-      return equivalents.includes(queryType)
+      // This is called for every feature drawn, and searching the MST array
+      // directly is slow for types with many equivalents (e.g. "transcript")
+      const snapshot = getSnapshot(equivalents)
+      let equivalentSet = self.equivalentTypeSets.get(snapshot)
+      if (!equivalentSet) {
+        equivalentSet = new Set(snapshot)
+        self.equivalentTypeSets.set(snapshot, equivalentSet)
+      }
+      return equivalentSet.has(queryType)
     },
   }))
 
@@ -128,10 +159,7 @@ export const OntologyManagerType = types
   .model('OntologyManager', {
     // create, update, and delete ontologies
     ontologies: types.array(OntologyRecordType),
-    prefixes: types.optional(types.map(types.string), {
-      'GO:': 'http://purl.obolibrary.org/obo/GO_',
-      'SO:': 'http://purl.obolibrary.org/obo/SO_',
-    }),
+    prefixes: types.optional(types.map(types.string), { ...defaultPrefixes }),
   })
   .views((self) => ({
     get featureTypeOntologyName(): string {

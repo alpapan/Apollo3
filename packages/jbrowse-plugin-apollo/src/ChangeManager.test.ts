@@ -63,6 +63,10 @@ function makeHarness(): Harness {
       getFeature(id: string) {
         return localFeatures.has(id) ? { _id: id } : undefined
       },
+      incrementChangeCount() {
+        // The real store counts applied changes for its observers; no test
+        // here reads that count.
+      },
     }))
   const Session = types
     .model('Session', {

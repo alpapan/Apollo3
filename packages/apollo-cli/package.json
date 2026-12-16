@@ -1,12 +1,13 @@
 {
   "name": "@apollo-annotation/cli",
-  "version": "1.1.3",
+  "version": "1.3.1",
   "description": "Command line interface for the Apollo annotation server",
   "repository": {
     "type": "git",
     "url": "https://github.com/GMOD/Apollo3.git",
     "directory": "packages/apollo-cli"
   },
+  "license": "Apache-2.0",
   "author": "Apollo Team",
   "type": "module",
   "exports": "./dist/index.js",
@@ -20,17 +21,17 @@
     "/oclif.manifest.json"
   ],
   "scripts": {
-    "build": "shx rm -rf dist && tsc -b",
+    "build": "shx rm -rf dist && tsc -b tsconfig.build.json",
     "coverage:report": "cd ../.. && tsx scripts/normalizeV8Coverage.ts coverage/tmp/cli && c8 report --config .c8rc.integration.json --temp-directory coverage/tmp/cli --report-dir coverage/cli",
     "dev": "tsx bin/dev.js",
-    "prepack": "yarn build && oclif manifest && oclif readme && prettier --write README.md",
-    "postpack": "shx rm -f oclif.manifest.json",
+    "docs:website": "oclif readme --multi --dir ../website/docs/03-multi-user/03-guides/04-cli/ && tsx ../../scripts/removeRedundantCommandLists.ts",
+    "prepack": "shx cp ../../LICENSE LICENSE && yarn build && oclif manifest && oclif readme && prettier --write README.md",
+    "postpack": "shx rm -f oclif.manifest.json LICENSE",
     "prepare": "yarn build",
     "test": "yarn test:unit && yarn tsx src/test/test.ts",
     "test:ci": "yarn test:unit && yarn tsx src/test/test.ts",
-    "test:unit": "yarn tsx --test src/test/blankEnv.spec.ts",
-    "test:ci:coverage": "NODE_V8_COVERAGE=$PROJECT_CWD/coverage/tmp/cli APOLLO_BIN=\"node $PROJECT_CWD/packages/apollo-cli/bin/run.js\" tsx src/test/test.ts",
-    "version": "oclif readme --multi --dir ../website/docs/03-guides/04-cli/ && oclif readme && git add README.md"
+    "test:unit": "tsx --test --test-reporter spec \"src/**/*.test.ts\" src/test/blankEnv.spec.ts",
+    "test:ci:coverage": "NODE_V8_COVERAGE=$PROJECT_CWD/coverage/tmp/cli APOLLO_BIN=\"node $PROJECT_CWD/packages/apollo-cli/bin/run.js\" tsx src/test/test.ts"
   },
   "oclif": {
     "bin": "apollo",
@@ -99,7 +100,7 @@
     "@types/cli-progress": "^3",
     "@types/cross-spawn": "^6.0.6",
     "@types/ms": "^2",
-    "@types/node": "^24.10.9",
+    "@types/node": "^22.20.5",
     "@types/react": "^18.3.4",
     "babel-plugin-istanbul": "^6.1.1",
     "c8": "^12.0.0",
@@ -122,7 +123,7 @@
     "typescript": "^6.0.3"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.19.0"
   },
   "publishConfig": {
     "access": "public"

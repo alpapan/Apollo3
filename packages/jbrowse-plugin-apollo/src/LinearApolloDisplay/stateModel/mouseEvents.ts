@@ -6,7 +6,7 @@ import {
 import type PluginManager from '@jbrowse/core/PluginManager'
 import type { AnyConfigurationSchemaType } from '@jbrowse/core/configuration'
 import type { MenuItem } from '@jbrowse/core/ui'
-import { doesIntersect2 } from '@jbrowse/core/util'
+import { doesIntersect2, getSession } from '@jbrowse/core/util'
 import { type Instance, addDisposer } from '@jbrowse/mobx-state-tree'
 import type { LinearGenomeViewModel } from '@jbrowse/plugin-linear-genome-view'
 import { autorun } from 'mobx'
@@ -15,10 +15,15 @@ import type { CSSProperties } from 'react'
 import {
   type Edge,
   getContextMenuItemsForFeature,
+  getDraggedEdgeLocation,
+  getLocationChangesProblem,
   getPropagatedLocationChanges,
   isCDSFeature,
   isExonFeature,
+  nearestBaseBoundary,
+  roundPxSpan,
   selectFeatureAndOpenWidget,
+  setCanvasSize,
 } from '../../util'
 import { isMouseOnFeatureEdge } from '../glyphs/util'
 import type { CanvasMouseEvent } from '../types'
@@ -30,7 +35,13 @@ export interface MousePosition {
   y: number
   assemblyName: string
   refName: string
+  /** 0-based coordinate of the base under the mouse */
   bp: number
+  /**
+   * 0-based coordinate of the base boundary nearest the mouse, i.e. where a
+   * dragged feature edge (which sits between bases) should go
+   */
+  edgeBp: number
   regionNumber: number
 }
 
@@ -43,13 +54,12 @@ export function getMousePosition(
   const { left, top } = canvas.getBoundingClientRect()
   const x = clientX - left
   const y = clientY - top
-  const {
-    coord: bp,
-    index: regionNumber,
-    assemblyName,
-    refName,
-  } = lgv.pxToBp(x)
-  return { x, y, assemblyName, refName, bp, regionNumber }
+  const pxToBpResult = lgv.pxToBp(x)
+  const { coord, index: regionNumber, assemblyName, refName } = pxToBpResult
+  // pxToBp's `coord` is 1-based, but Apollo feature coordinates are 0-based
+  const bp = coord - 1
+  const edgeBp = nearestBaseBoundary(pxToBpResult)
+  return { x, y, assemblyName, refName, bp, edgeBp, regionNumber }
 }
 
 export function mouseEventsModelIntermediateFactory(
@@ -84,6 +94,15 @@ export function mouseEventsModelIntermediateFactory(
           return []
         }
         return self.getFeaturesAtPosition(assemblyName, refName, row, bp)
+      },
+      /** Where the edge being dragged would land, if one is being dragged */
+      get draggedEdgeLocation() {
+        const { apolloDragging, lgv } = self
+        if (!apolloDragging) {
+          return
+        }
+        const region = lgv.displayedRegions[apolloDragging.start.regionNumber]
+        return getDraggedEdgeLocation(apolloDragging, region)
       },
     }))
     .actions((self) => ({
@@ -179,49 +198,59 @@ export function mouseEventsModelFactory(
           if (!self.apolloDragging) {
             throw new Error('endDrag() called with no current drag in progress')
           }
-          const { current, edge, feature, start, shrinkParent } =
-            self.apolloDragging
-          // don't do anything if it was only dragged a tiny bit
-          if (Math.abs(current.x - start.x) <= 4) {
-            self.setDragging()
-            self.setCursor()
-            return
-          }
-          const { displayedRegions } = self.lgv
-          const region = displayedRegions[start.regionNumber]
-          const assembly = self.getAssemblyId(region.assemblyName) as string
-          const changes = getPropagatedLocationChanges(
-            feature,
-            current.bp,
-            edge,
-            shrinkParent,
-          )
-
-          const change: LocationEndChange | LocationStartChange =
-            edge === 'max'
-              ? new LocationEndChange({
-                  typeName: 'LocationEndChange',
-                  changedIds: changes.map((c) => c.featureId),
-                  changes: changes.map((c) => ({
-                    featureId: c.featureId,
-                    oldEnd: c.oldLocation,
-                    newEnd: c.newLocation,
-                  })),
-                  assembly,
-                })
-              : new LocationStartChange({
-                  typeName: 'LocationStartChange',
-                  changedIds: changes.map((c) => c.featureId),
-                  changes: changes.map((c) => ({
-                    featureId: c.featureId,
-                    oldStart: c.oldLocation,
-                    newStart: c.newLocation,
-                  })),
-                  assembly,
-                })
-          void self.changeManager.submit(change)
+          const { draggedEdgeLocation } = self
+          const { edge, feature, start, shrinkParent } = self.apolloDragging
           self.setDragging()
           self.setCursor()
+          if (
+            draggedEdgeLocation !== undefined &&
+            draggedEdgeLocation !== feature[edge]
+          ) {
+            const { displayedRegions } = self.lgv
+            const region = displayedRegions[start.regionNumber]
+            const assembly = self.getAssemblyId(region.assemblyName) as string
+            const changes = getPropagatedLocationChanges(
+              feature,
+              draggedEdgeLocation,
+              edge,
+              shrinkParent,
+              self.session,
+            )
+
+            const problem = getLocationChangesProblem(
+              feature,
+              changes,
+              edge,
+              self.session,
+            )
+            if (problem) {
+              getSession(self).notify(`Edge not moved: ${problem}`, 'warning')
+            } else {
+              const change: LocationEndChange | LocationStartChange =
+                edge === 'max'
+                  ? new LocationEndChange({
+                      typeName: 'LocationEndChange',
+                      changedIds: changes.map((c) => c.featureId),
+                      changes: changes.map((c) => ({
+                        featureId: c.featureId,
+                        oldEnd: c.oldLocation,
+                        newEnd: c.newLocation,
+                      })),
+                      assembly,
+                    })
+                  : new LocationStartChange({
+                      typeName: 'LocationStartChange',
+                      changedIds: changes.map((c) => c.featureId),
+                      changes: changes.map((c) => ({
+                        featureId: c.featureId,
+                        oldStart: c.oldLocation,
+                        newStart: c.newLocation,
+                      })),
+                      assembly,
+                    })
+              void self.changeManager.submit(change)
+            }
+          }
         },
       }
     })
@@ -312,9 +341,7 @@ export function mouseEventsModelFactory(
               const { lgv, overlayCanvas } = self
               if (
                 !lgv.initialized ||
-                // This type is wrong in @jbrowse/core
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                self.regionCannotBeRendered() ||
+                self.displayMode !== 'features' ||
                 !overlayCanvas
               ) {
                 return
@@ -324,6 +351,11 @@ export function mouseEventsModelFactory(
               if (!ctx) {
                 return
               }
+              setCanvasSize(
+                overlayCanvas,
+                dynamicBlocks.totalWidthPx,
+                self.featuresHeight(lgv.assemblyNames[0]),
+              )
               ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height)
               const { apolloDragging, hoveredFeature } = self
               if (!hoveredFeature) {
@@ -335,15 +367,23 @@ export function mouseEventsModelFactory(
               if (row === undefined) {
                 return
               }
+              const featureRefName = self.getCanonicalRefName(
+                feature.assemblyId,
+                feature.refSeq,
+              )
 
               for (const block of dynamicBlocks.contentBlocks) {
-                const blockLeftPx = block.offsetPx - offsetPx
+                const clip = roundPxSpan(
+                  block.offsetPx - offsetPx,
+                  block.widthPx,
+                )
                 ctx.save()
                 ctx.beginPath()
-                ctx.rect(blockLeftPx, 0, block.widthPx, overlayCanvas.height)
+                ctx.rect(clip.startPx, 0, clip.widthPx, overlayCanvas.height)
                 ctx.clip()
                 if (
                   block.assemblyName === feature.assemblyId &&
+                  block.refName === featureRefName &&
                   doesIntersect2(
                     block.start,
                     block.end,
@@ -363,14 +403,12 @@ export function mouseEventsModelFactory(
                   )
                 }
                 if (apolloDragging) {
-                  const {
-                    current,
-                    start,
-                    feature: dragFeature,
-                  } = apolloDragging
-                  const dragMin = Math.min(current.bp, start.bp)
-                  const dragMax = Math.max(current.bp, start.bp)
+                  const { edge, start, feature: dragFeature } = apolloDragging
+                  const location = self.draggedEdgeLocation ?? dragFeature[edge]
+                  const dragMin = Math.min(location, dragFeature[edge])
+                  const dragMax = Math.max(location, dragFeature[edge])
                   if (
+                    block.refName === start.refName &&
                     doesIntersect2(block.start, block.end, dragMin, dragMax)
                   ) {
                     const dragGlyph = self.getGlyph(dragFeature)

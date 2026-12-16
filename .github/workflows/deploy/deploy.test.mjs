@@ -30,17 +30,23 @@ function interpolated(pattern) {
 const REQUIRED = interpolated(/\$\{(\w+):\?/g)
 const OPTIONAL = interpolated(/\$\{(\w+):\+/g)
 
+const WORKFLOW = read('../deploy.yml')
+const job =
+  /\n {2}deploy_collab:\n(?:(?!\n {4}steps:)[\s\S])*?\n {4}env:\n(?<env>(?: {6}.*\n)+)/.exec(
+    WORKFLOW,
+  )
 const step =
   /- name: Deploy\n +env:\n(?<env>[\s\S]*?)\n +working-directory:.*\n +run: \|\n(?<script>(?:(?: {10}.*)?\n)+)/.exec(
-    read('../deploy.yml'),
+    WORKFLOW,
   )
 const { env = '', script = '' } = step?.groups ?? {}
+/** The settings the job and its Deploy step pass to the step's script */
 const PASSED = new Set(
-  [...env.matchAll(/^ +(\w+):/gm)].map(([, name]) => String(name)),
+  [...`${job?.groups?.env ?? ''}${env}`.matchAll(/^ +(\w+):/gm)].map(
+    ([, name]) => String(name),
+  ),
 )
-const SCRIPT = script
-  .replaceAll(/^ {10}/gm, '')
-  .replaceAll('${{ inputs.environment }}', 'staging')
+const SCRIPT = script.replaceAll(/^ {10}/gm, '')
 
 const DOCKER = `docker() {
   echo "$*"

@@ -1,11 +1,10 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition */
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import fs from 'node:fs/promises'
 
-import type { JWTPayload } from '@apollo-annotation/shared'
+import type { DecodedJWT, JWTPayload } from '@apollo-annotation/shared'
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -13,33 +12,41 @@ import {
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import type { Request, Response } from 'express'
-import type { Profile as GoogleProfile } from 'passport-google-oauth20'
 
 import { PluginsService } from '../plugins/plugins.service.js'
 import { CreateUserDto } from '../users/dto/create-user.dto.js'
-import { UsersService } from '../users/users.service.js'
+import {
+  UsersService,
+  isPendingUser,
+  normalizeEmail,
+} from '../users/users.service.js'
 import {
   GUEST_USER_EMAIL,
   GUEST_USER_NAME,
   ROOT_USER_EMAIL,
+  ROOT_USER_NAME,
 } from '../utils/constants.js'
 import { Role } from '../utils/role/role.enum.js'
-import type { Profile as MicrosoftProfile } from '../utils/strategies/microsoft.strategy.js'
 
-export interface RequestWithUserToken extends Request {
-  user: { token: string }
-}
+import { OidcService } from './oidc/oidc.service.js'
+
+/**
+ * Result of an OAuth login. If the user was authenticated but is not allowed
+ * to log in, `error` is sent back to the client in the redirect instead of a
+ * token.
+ */
+export type OAuthLoginResult = { token: string } | { error: string }
 
 interface ConfigValues {
-  MICROSOFT_CLIENT_ID?: string
-  MICROSOFT_CLIENT_ID_FILE?: string
-  GOOGLE_CLIENT_ID?: string
-  GOOGLE_CLIENT_ID_FILE?: string
+  URL: string
+  ALLOWED_REDIRECT_ORIGINS?: string
   ALLOW_GUEST_USER: boolean
-  DEFAULT_NEW_USER_ROLE: Role
   ALLOW_ROOT_USER: boolean
+  DEFAULT_NEW_USER_ROLE: Role
   ROOT_USER_PASSWORD?: string
   ROOT_USER_PASSWORD_FILE?: string
+  INITIAL_ADMIN_EMAIL?: string
+  ONLY_ALLOW_APPROVED_USERS: boolean
   CURATORIUM_EXCHANGE_SECRET: string
 }
 
@@ -74,7 +81,7 @@ interface InnerJwtPayload {
   exp: number
 }
 
-const ROOT_USER_NAME = 'root'
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 export interface AuthHandlerRedirect {
   url: string
@@ -110,6 +117,7 @@ function isSameSecret(given: string, expected: string) {
 export class AuthenticationService {
   private readonly logger = new Logger(AuthenticationService.name)
   private defaultNewUserRole: Role
+  private readonly allowedRedirectOrigins: Set<string>
   private readonly rootPassword: string | undefined
 
   constructor(
@@ -117,10 +125,21 @@ export class AuthenticationService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<ConfigValues, true>,
     private readonly pluginsService: PluginsService,
+    private readonly oidcService: OidcService,
   ) {
     this.defaultNewUserRole = configService.get('DEFAULT_NEW_USER_ROLE', {
       infer: true,
     })
+    this.allowedRedirectOrigins = new Set(
+      (configService.get('ALLOWED_REDIRECT_ORIGINS', { infer: true }) ?? '')
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+        .map((origin) => new URL(origin).origin),
+    )
+    this.allowedRedirectOrigins.add(
+      new URL(configService.get('URL', { infer: true })).origin,
+    )
     this.rootPassword = this.readRootPassword()
   }
 
@@ -146,21 +165,68 @@ export class AuthenticationService {
     return file ? readFileSync(file, 'utf8').trim() : undefined
   }
 
-  handleRedirect(req: RequestWithUserToken) {
-    if (!req.user) {
-      throw new BadRequestException()
+  /**
+   * Make sure a login redirect URI is somewhere we trust with the user's
+   * token: Apollo itself, an origin in ALLOWED_REDIRECT_ORIGINS, or this
+   * computer (e.g. JBrowse Desktop or a local development server)
+   */
+  assertAllowedRedirectUri(redirectUri: string) {
+    let url: URL
+    try {
+      url = new URL(redirectUri)
+    } catch {
+      throw new BadRequestException(`Invalid redirect_uri "${redirectUri}"`)
     }
-
-    const { redirect_uri } = (
-      req.authInfo as { state: { redirect_uri: string } }
-    ).state
-    const url = new URL(redirect_uri)
-    const searchParams = new URLSearchParams({ access_token: req.user.token })
-    url.search = searchParams.toString()
-    return { url: url.toString() }
+    const isLoopback =
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      LOOPBACK_HOSTNAMES.has(url.hostname)
+    if (!isLoopback && !this.allowedRedirectOrigins.has(url.origin)) {
+      throw new BadRequestException(
+        `redirect_uri origin "${url.origin}" is not allowed, add it to ALLOWED_REDIRECT_ORIGINS to allow it`,
+      )
+    }
   }
 
-  async getLoginTypes() {
+  /**
+   * Run a login from an OAuth redirect, returning login denials as an error
+   * so they can be passed back to the client instead of showing a raw error
+   * page in the login popup
+   */
+  async oauthLogIn(name: string, email: string): Promise<OAuthLoginResult> {
+    try {
+      return await this.logIn(name, email)
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        return { error: error.message }
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Get the URL to send the user to after logging in, with their token added
+   */
+  getTokenRedirectUrl(redirectUri: string, token: string) {
+    return this.getLoginRedirectUrl(redirectUri, { token })
+  }
+
+  /**
+   * Get the URL to send the user to after logging in, with their token or
+   * login error added
+   */
+  getLoginRedirectUrl(redirectUri: string, result: OAuthLoginResult) {
+    this.assertAllowedRedirectUri(redirectUri)
+    const url = new URL(redirectUri)
+    const searchParams = new URLSearchParams(
+      'token' in result
+        ? { access_token: result.token }
+        : { error: result.error },
+    )
+    url.search = searchParams.toString()
+    return url.toString()
+  }
+
+  getLoginTypes() {
     const defaultAuthTypes = new Map<string, CustomAuthHandler>()
     const customAuthTypes = this.pluginsService.evaluateExtensionPoint(
       'Apollo-RegisterCustomAuth',
@@ -169,46 +235,24 @@ export class AuthenticationService {
     const loginTypes: { name: string; needsPopup: boolean; message: string }[] =
       []
     for (const [name, { needsPopup, message }] of customAuthTypes) {
+      if (this.oidcService.has(name)) {
+        this.logger.warn(
+          `Custom login type "${name}" is ignored because an OIDC provider with the same name is configured`,
+        )
+        continue
+      }
       loginTypes.push({ name, message, needsPopup })
     }
-    let microsoftClientID = this.configService.get('MICROSOFT_CLIENT_ID', {
-      infer: true,
-    })
-    if (!microsoftClientID) {
-      const clientIDFile = this.configService.get('MICROSOFT_CLIENT_ID_FILE', {
-        infer: true,
+    for (const { name, displayName } of this.oidcService.list()) {
+      loginTypes.push({
+        name,
+        message: `Sign in with ${displayName}`,
+        needsPopup: true,
       })
-      microsoftClientID =
-        clientIDFile && (await fs.readFile(clientIDFile, 'utf8'))
-      microsoftClientID = microsoftClientID?.trim()
-    }
-    let googleClientID = this.configService.get('GOOGLE_CLIENT_ID', {
-      infer: true,
-    })
-    if (!googleClientID) {
-      const clientIDFile = this.configService.get('GOOGLE_CLIENT_ID_FILE', {
-        infer: true,
-      })
-      googleClientID = clientIDFile && (await fs.readFile(clientIDFile, 'utf8'))
-      googleClientID = googleClientID?.trim()
     }
     const allowGuestUser = this.configService.get('ALLOW_GUEST_USER', {
       infer: true,
     })
-    if (microsoftClientID) {
-      loginTypes.push({
-        name: 'microsoft',
-        message: 'Sign in with Microsoft',
-        needsPopup: true,
-      })
-    }
-    if (googleClientID) {
-      loginTypes.push({
-        name: 'google',
-        message: 'Sign in with Google',
-        needsPopup: true,
-      })
-    }
     if (allowGuestUser) {
       loginTypes.push({
         name: 'guest',
@@ -217,33 +261,6 @@ export class AuthenticationService {
       })
     }
     return loginTypes
-  }
-
-  /**
-   * Log in with google
-   * @param profile - profile
-   * @returns Return either token with HttpResponse status 'HttpStatus.OK' OR null with 'HttpStatus.UNAUTHORIZED'
-   */
-  async googleLogin(profile: GoogleProfile) {
-    if (!profile._json.email) {
-      throw new UnauthorizedException('No email provided')
-    }
-    const { email, name } = profile._json
-    return this.logIn(name ?? 'N/A', email)
-  }
-
-  /**
-   * Log in with microsoft
-   * @param profile - profile
-   * @returns Return either token with HttpResponse status 'HttpStatus.OK' OR null with 'HttpStatus.UNAUTHORIZED'
-   */
-  async microsoftLogin(profile: MicrosoftProfile) {
-    const [email] = profile.emails
-    if (!email) {
-      throw new UnauthorizedException('No email provided')
-    }
-    const { displayName } = profile
-    return this.logIn(displayName, email.value)
   }
 
   /**
@@ -287,17 +304,13 @@ export class AuthenticationService {
       return result
     }
     if ('name' in result && 'email' in result) {
-      const logInResult = await this.logIn(result.name, result.email)
       if (customAuth.needsPopup && state) {
+        const logInResult = await this.oauthLogIn(result.name, result.email)
         const { redirect_uri } = JSON.parse(state) as { redirect_uri: string }
-        const url = new URL(redirect_uri)
-        const searchParams = new URLSearchParams({
-          access_token: logInResult.token,
-        })
-        url.search = searchParams.toString()
-        response.redirect(url.toString())
+        response.redirect(this.getLoginRedirectUrl(redirect_uri, logInResult))
+        return logInResult
       }
-      return logInResult
+      return this.logIn(result.name, result.email)
     }
     throw new UnauthorizedException('Malformed authentication handler response')
   }
@@ -306,9 +319,16 @@ export class AuthenticationService {
     const allowRootUser = this.configService.get('ALLOW_ROOT_USER', {
       infer: true,
     })
+    if (!allowRootUser) {
+      throw new UnauthorizedException('Root user is not allowed')
+    }
+    if (!this.rootPassword) {
+      this.logger.error(
+        'ALLOW_ROOT_USER is true, but no ROOT_USER_PASSWORD or ROOT_USER_PASSWORD_FILE was provided',
+      )
+      throw new UnauthorizedException('Root user is not configured')
+    }
     if (
-      allowRootUser &&
-      this.rootPassword &&
       typeof password === 'string' &&
       isSameSecret(password, this.rootPassword)
     ) {
@@ -318,45 +338,50 @@ export class AuthenticationService {
   }
 
   /**
-   * Log in
+   * Log in, creating the user if this is their first time logging in
    * @param name - User's display name
    * @param email - User's email
    * @returns Return token with HttpResponse status 'HttpStatus.OK'
+   * @throws ForbiddenException if the user is not allowed to log in
    */
   async logIn(name: string, email: string) {
+    const isRootUser = name === ROOT_USER_NAME && email === ROOT_USER_EMAIL
+    if (!isRootUser) {
+      await this.checkInitialAdminHasLoggedIn(email)
+    }
     // Find user from Mongo
     let user = await this.usersService.findByEmail(email)
     if (!user) {
-      let newUserRole
-      const isRootUser = name === ROOT_USER_NAME && email === ROOT_USER_EMAIL
-      if (isRootUser) {
-        newUserRole = Role.Admin
-      } else {
-        const users = await this.usersService.findAll()
-        const hasAdmin = users.some(
-          (user) =>
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison
-            user.role === Role.Admin &&
-            user.email !== 'root_user' &&
-            user.email !== 'guest_user',
+      const onlyAllowApprovedUsers = this.configService.get(
+        'ONLY_ALLOW_APPROVED_USERS',
+        { infer: true },
+      )
+      if (onlyAllowApprovedUsers && !isRootUser) {
+        this.logger.log(`Login denied for unapproved user (${email})`)
+        throw new ForbiddenException(
+          `${email} has not been approved to use this Apollo server. Please contact an administrator.`,
         )
-        // If there is not a non-guest and non-root user yet, the 1st user to
-        // log in will be made an admin
-        newUserRole = hasAdmin ? this.defaultNewUserRole : Role.Admin
       }
       const newUser: CreateUserDto = {
         email,
         username: name,
-        role: newUserRole,
+        role: isRootUser ? Role.Admin : await this.getNewUserRole(),
       }
       this.logger.log(
         `First time login for "${newUser.username}" (${newUser.email})`,
       )
       user = await this.usersService.addNew(newUser)
+    } else if (isPendingUser(user)) {
+      this.logger.log(`First time login for pre-approved "${name}" (${email})`)
+      user =
+        (await this.usersService.completePendingUser(
+          user._id.toString(),
+          name,
+        )) ?? user
     }
     this.logger.debug(`User found in Mongo: ${JSON.stringify(user)}`)
     return this.mintTokenForUser({
-      username: user.username,
+      username: user.username ?? name,
       email: user.email,
       role: user.role as Role,
       id: user.id,
@@ -378,6 +403,72 @@ export class AuthenticationService {
     const returnToken = this.jwtService.sign(payload, signOptions)
     this.logger.debug(`User "${user.username}" has logged in`)
     return { token: returnToken }
+  }
+
+  /**
+   * Issue a new token with the user's current role, so a user whose role has
+   * changed (e.g. an admin gave them access) doesn't have to log in again. The
+   * new token expires when the old one would have, so refreshing can't keep a
+   * login alive forever.
+   * @param user - The user from the request's (already verified) token
+   */
+  async refreshToken(user: Partial<DecodedJWT>) {
+    const { exp, id } = user
+    if (!id || !exp) {
+      throw new UnauthorizedException('Not logged in')
+    }
+    const currentUser = await this.usersService.findById(id)
+    if (!currentUser) {
+      throw new UnauthorizedException('User no longer exists')
+    }
+    const payload: JWTPayload = {
+      username: currentUser.username ?? user.username ?? '',
+      email: currentUser.email,
+      role: currentUser.role,
+      id: currentUser.id,
+    }
+    const expiresIn = exp - Math.floor(Date.now() / 1000)
+    return { token: this.jwtService.sign(payload, { expiresIn }) }
+  }
+
+  /**
+   * If INITIAL_ADMIN_EMAIL is set, nobody else can log in until that user has
+   * logged in for the first time
+   */
+  private async checkInitialAdminHasLoggedIn(email: string) {
+    const initialAdminEmail = this.configService.get('INITIAL_ADMIN_EMAIL', {
+      infer: true,
+    })
+    if (
+      !initialAdminEmail ||
+      normalizeEmail(email) === normalizeEmail(initialAdminEmail)
+    ) {
+      return
+    }
+    const initialAdmin = await this.usersService.findByEmail(initialAdminEmail)
+    if (!initialAdmin || isPendingUser(initialAdmin)) {
+      this.logger.log(
+        `Login denied for ${email}, initial admin has not logged in yet`,
+      )
+      throw new ForbiddenException(
+        'This Apollo server is waiting for its administrator to log in for the first time. Please try again later.',
+      )
+    }
+  }
+
+  /**
+   * If INITIAL_ADMIN_EMAIL is not set and there is not a non-guest and
+   * non-root admin yet, the 1st user to log in will be made an admin.
+   * Otherwise new users get the default role.
+   */
+  private async getNewUserRole() {
+    const initialAdminEmail = this.configService.get('INITIAL_ADMIN_EMAIL', {
+      infer: true,
+    })
+    if (initialAdminEmail || (await this.usersService.hasActiveAdmin())) {
+      return this.defaultNewUserRole
+    }
+    return Role.Admin
   }
 
   private readonly seenJtis = new Map<string, number>()
@@ -415,6 +506,16 @@ export class AuthenticationService {
     this.recordJti(payload.jti)
 
     let user = await this.usersService.findByEmail(payload.email)
+    if (user && isPendingUser(user)) {
+      // A user pre-approved in Apollo (AddUserChange or INITIAL_ADMIN_EMAIL)
+      // who has not signed in yet takes Curatorium's username here; the role
+      // below is Curatorium's too, so Apollo's pre-approval decides neither.
+      user =
+        (await this.usersService.completePendingUser(
+          user.id,
+          payload.username,
+        )) ?? user
+    }
     if (user) {
       // The role sent is applied on every exchange, up or down, so Apollo's
       // stored role follows curatorium-backend's derivation at each sign-in.
@@ -462,14 +563,10 @@ export class AuthenticationService {
       )
     }
 
-    if (!user) {
-      throw new UnauthorizedException('Failed to resolve user for exchange')
-    }
-
     const expSeconds = Math.max(1, payload.exp - Math.floor(Date.now() / 1000))
     return this.mintTokenForUser(
       {
-        username: user.username,
+        username: user.username ?? payload.username,
         email: user.email,
         role: user.role as Role,
         id: user.id,

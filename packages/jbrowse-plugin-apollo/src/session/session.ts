@@ -37,6 +37,10 @@ import type { LinearGenomeViewModel } from '@jbrowse/plugin-linear-genome-view'
 import SaveIcon from '@mui/icons-material/Save'
 import { autorun, flow, observable, when } from 'mobx'
 
+import {
+  LoginCancelledError,
+  LoginFailedError,
+} from '../ApolloInternetAccount/loginErrors'
 import type { ApolloInternetAccountModel } from '../ApolloInternetAccount/model'
 import { ApolloJobModel } from '../ApolloJobModel'
 import type ApolloPluginConfigurationSchema from '../config'
@@ -88,6 +92,51 @@ export function extendSession(
     .volatile(() => ({
       apolloHoveredFeature: undefined as HoveredFeature | undefined,
       abortController: new AbortController(),
+      /**
+       * The last locations posted to each collaboration server (serialized),
+       * keyed by internet account config ID
+       */
+      lastPostedLocations: new Map<string, string>(),
+    }))
+    .views((self) => ({
+      /**
+       * The regions shown in this session's linear genome views that are on
+       * collaboration-server assemblies, grouped by the config ID of the
+       * internet account for the server that hosts each assembly
+       */
+      get collaborationLocations() {
+        const { apolloDataStore } = self
+        const locations = new Map<string, UserLocation[]>()
+        for (const view of (self as unknown as AbstractSessionModel).views) {
+          if (view.type !== 'LinearGenomeView') {
+            continue
+          }
+          const lgv = view as unknown as LinearGenomeViewModel
+          if (!lgv.initialized) {
+            continue
+          }
+          for (const block of lgv.dynamicBlocks.contentBlocks) {
+            const { assemblyName, end, refName, start } = block
+            const internetAccountConfigId =
+              apolloDataStore.getInternetAccountConfigId(assemblyName)
+            if (!internetAccountConfigId) {
+              continue
+            }
+            let accountLocations = locations.get(internetAccountConfigId)
+            if (!accountLocations) {
+              accountLocations = []
+              locations.set(internetAccountConfigId, accountLocations)
+            }
+            accountLocations.push({
+              assemblyId: assemblyName,
+              refSeq: refName,
+              start,
+              end,
+            })
+          }
+        }
+        return locations
+      },
     }))
     .extend(() => {
       const collabs = observable.array<Collaborator>([])
@@ -154,54 +203,38 @@ export function extendSession(
           >
         return pluginConfiguration
       },
-      broadcastLocations() {
+      /**
+       * Send each Apollo collaboration server the locations of this session's
+       * linear genome views that are on its assemblies. If `onlyIfChanged` is
+       * true, servers whose locations haven't changed since the last post are
+       * skipped.
+       */
+      postCollaborationLocations(
+        locations: Map<string, UserLocation[]>,
+        onlyIfChanged = false,
+      ) {
         const { internetAccounts } = getRoot<ApolloRootModel>(self)
-        const locations: {
-          assemblyName: string
-          refName: string
-          start: number
-          end: number
-        }[] = []
-        for (const view of (self as unknown as AbstractSessionModel).views) {
-          if (view.type !== 'LinearGenomeView') {
-            return
-          }
-          const lgv = view as unknown as LinearGenomeViewModel
-          if (lgv.initialized) {
-            const { dynamicBlocks } = lgv
-            for (const block of dynamicBlocks.contentBlocks) {
-              const { assemblyName, end, refName, start } = block
-              const assembly = self.apolloDataStore.assemblies.get(assemblyName)
-              if (assembly?.backendDriverType === 'CollaborationServerDriver') {
-                locations.push({ assemblyName, refName, start, end })
-              }
-            }
-          }
-        }
-        if (locations.length === 0) {
-          for (const internetAccount of internetAccounts) {
-            if (isApolloInternetAccount(internetAccount)) {
-              internetAccount.postUserLocation([])
-            }
-          }
-          return
-        }
-
-        const allLocations: UserLocation[] = []
         for (const internetAccount of internetAccounts) {
-          if (isApolloInternetAccount(internetAccount)) {
-            for (const location of locations) {
-              const tmpLoc: UserLocation = {
-                assemblyId: location.assemblyName,
-                refSeq: location.refName,
-                start: location.start,
-                end: location.end,
-              }
-              allLocations.push(tmpLoc)
-            }
-            internetAccount.postUserLocation(allLocations)
+          if (!isApolloInternetAccount(internetAccount)) {
+            continue
           }
+          const { internetAccountId } = internetAccount
+          const accountLocations = locations.get(internetAccountId) ?? []
+          const serialized = JSON.stringify(accountLocations)
+          if (
+            onlyIfChanged &&
+            self.lastPostedLocations.get(internetAccountId) === serialized
+          ) {
+            continue
+          }
+          self.lastPostedLocations.set(internetAccountId, serialized)
+          internetAccount.postUserLocation(accountLocations)
         }
+      },
+    }))
+    .actions((self) => ({
+      broadcastLocations() {
+        self.postCollaborationLocations(self.collaborationLocations)
       },
     }))
     .actions((self) => ({
@@ -225,58 +258,9 @@ export function extendSession(
           self,
           autorun(
             () => {
-              // broadcastLocations() // **** This is not working and therefore we need to duplicate broadcastLocations() -method code here because autorun() does not observe changes otherwise
-              const locations: {
-                assemblyName: string
-                refName: string
-                start: number
-                end: number
-              }[] = []
-              for (const view of (self as unknown as AbstractSessionModel)
-                .views) {
-                if (view.type !== 'LinearGenomeView') {
-                  return
-                }
-                const lgv = view as unknown as LinearGenomeViewModel
-                if (lgv.initialized) {
-                  const { dynamicBlocks } = lgv
-                  for (const block of dynamicBlocks.contentBlocks) {
-                    const { assemblyName, end, refName, start } = block
-                    const assembly =
-                      self.apolloDataStore.assemblies.get(assemblyName)
-                    if (
-                      assembly?.backendDriverType ===
-                      'CollaborationServerDriver'
-                    ) {
-                      locations.push({ assemblyName, refName, start, end })
-                    }
-                  }
-                }
-              }
-              if (locations.length === 0) {
-                for (const internetAccount of internetAccounts) {
-                  if (isApolloInternetAccount(internetAccount)) {
-                    internetAccount.postUserLocation([])
-                  }
-                }
-                return
-              }
-
-              const allLocations: UserLocation[] = []
-              for (const internetAccount of internetAccounts) {
-                if (isApolloInternetAccount(internetAccount)) {
-                  for (const location of locations) {
-                    const tmpLoc: UserLocation = {
-                      assemblyId: location.assemblyName,
-                      refSeq: location.refName,
-                      start: location.start,
-                      end: location.end,
-                    }
-                    allLocations.push(tmpLoc)
-                  }
-                  internetAccount.postUserLocation(allLocations)
-                }
-              }
+              // Read the computed view here, not inside the action, because
+              // MobX doesn't track what an action reads
+              self.postCollaborationLocations(self.collaborationLocations, true)
             },
             { name: 'ApolloSessionBroadcastLocations' },
           ),
@@ -367,7 +351,11 @@ export function extendSession(
                 try {
                   response = await fetch(uri, { signal })
                 } catch (error) {
-                  if (!self.abortController.signal.aborted) {
+                  if (error instanceof LoginCancelledError) {
+                    internetAccount.offerLogin()
+                  } else if (error instanceof LoginFailedError) {
+                    internetAccount.offerLogin(error)
+                  } else if (!self.abortController.signal.aborted) {
                     console.error(error)
                   }
                   continue
@@ -567,6 +555,9 @@ export function extendSession(
   return types.snapshotProcessor(sm, {
     postProcessor(snap: SnapshotOut<typeof sm>, node) {
       snap.apolloSelectedFeature = undefined
+      // A change can't still be in progress in a restored session, and saving
+      // this as true would block all edits in it
+      snap.changeInProgress = false
       // @ts-expect-error ontologyManager isn't actually required
       snap.apolloDataStore = {
         typeName: 'Client',

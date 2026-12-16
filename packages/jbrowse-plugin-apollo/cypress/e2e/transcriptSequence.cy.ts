@@ -6,6 +6,58 @@ describe('Warning signs', () => {
   afterEach(() => {
     cy.deleteAssemblies()
   })
+  it('Updates an open sequence when the transcript is edited', () => {
+    cy.addAssemblyFromGff(
+      'sequence-updates',
+      'test_data/transcriptSequence.gff3',
+    )
+    cy.selectAssemblyToView('sequence-updates', 'chr2:1..60')
+    cy.contains('Open track selector').click()
+    cy.contains('Annotations (').click()
+    cy.get('button[aria-label="Minimize drawer"]').click()
+    cy.annotationTrackAppearance('Show table display')
+    cy.contains('td', 'Id=mrna02').rightclick({ scrollBehavior: 'center' })
+    cy.contains('Edit transcript details').click()
+    cy.contains('Sequence').parent().parent().click()
+    cy.contains('>chr2:3-28(strand=+;length=26)').should(
+      'contain',
+      'tTTGGTGtagCAAAGTACTGTTAGGG',
+    )
+
+    cy.get('#panel2-content input[value="28"]').type(
+      '{selectall}{backspace}32{enter}',
+    )
+    cy.contains('>chr2:3-32(strand=+;length=30)').should(
+      'contain',
+      'tTTGGTGtagCAAAGTACTGTTAGGGGTTA',
+    )
+    cy.get('#panel2-content input[value="32"]').type(
+      '{selectall}{backspace}30{enter}',
+    )
+    cy.contains('>chr2:3-30(strand=+;length=28)').should(
+      'contain',
+      'tTTGGTGtagCAAAGTACTGTTAGGGGT',
+    )
+  })
+
+  it('Shows the sequence in the strand reported by feature details', () => {
+    const assemblyName = 'feature-sequence-strand'
+    cy.addAssemblyFromGff(assemblyName, 'test_data/cdsChecks/stopcodon.gff3')
+    cy.selectAssemblyToView(assemblyName, 'chr9:1..45')
+    cy.contains('Open track selector').click()
+    cy.contains('Annotations (').click()
+    cy.get('button[aria-label="Minimize drawer"]').click()
+    cy.annotationTrackAppearance('Show table display')
+
+    cy.contains('td', 'Id=cds09.1').rightclick({ scrollBehavior: 'center' })
+    cy.contains('Edit feature details').click()
+    cy.get('#panel2-header').click()
+    cy.contains('>chr9:24-7(strand=-;length=18)').should(
+      'contain',
+      'ATGCAAAGTACACATGGG',
+    )
+  })
+
   it('Sequences from feature on reverse strand', () => {
     cy.addAssemblyFromGff(
       'SM_V10_3.fasta.gff3.gz',

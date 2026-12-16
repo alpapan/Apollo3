@@ -30,6 +30,8 @@ const settings = {
   MICROSOFT_CLIENT_ID_FILE: Joi.string(),
   MICROSOFT_CLIENT_SECRET: Joi.string(),
   MICROSOFT_CLIENT_SECRET_FILE: Joi.string(),
+  MICROSOFT_TENANT: Joi.string(),
+  OIDC_PROVIDERS: Joi.string(),
   JWT_SECRET: Joi.string(),
   JWT_SECRET_FILE: Joi.string(),
   // HS256 secret that verifies the inner JWT presented at /auth/exchange
@@ -82,6 +84,8 @@ const settings = {
   GUEST_USER_ROLE: Joi.string()
     .valid('admin', 'user', 'readOnly')
     .default('readOnly'),
+  INITIAL_ADMIN_EMAIL: Joi.string().email(),
+  ONLY_ALLOW_APPROVED_USERS: Joi.boolean().default(false),
   PLUGIN_URLS: Joi.string().custom((value) => {
     const errorMessage =
       'PLUGIN_URLS must be a comma-separated list of plugin URLs'
@@ -100,6 +104,23 @@ const settings = {
   }),
   PLUGIN_URLS_FILE: Joi.string(),
   OAUTH_HTTP_PROXY: Joi.string(),
+  ALLOWED_REDIRECT_ORIGINS: Joi.string()
+    .custom((value) => {
+      if (typeof value !== 'string') {
+        throw new TypeError('ALLOWED_REDIRECT_ORIGINS must be a string')
+      }
+      for (const origin of value.split(',')) {
+        try {
+          new URL(origin.trim())
+        } catch {
+          throw new Error(
+            'ALLOWED_REDIRECT_ORIGINS must be a comma-separated list of origins, e.g. https://jbrowse.example.org',
+          )
+        }
+      }
+      return value
+    })
+    .allow(''),
 }
 
 export const validationSchema = Joi.object(settings)
@@ -113,6 +134,18 @@ export const validationSchema = Joi.object(settings)
   .xor('SESSION_SECRET', 'SESSION_SECRET_FILE')
   .oxor('PLUGIN_URLS', 'PLUGIN_URLS_FILE')
   .oxor('ROOT_USER_PASSWORD', 'ROOT_USER_PASSWORD_FILE')
+  // A root user password is required if ALLOW_ROOT_USER is true
+  .when(
+    Joi.object({
+      ALLOW_ROOT_USER: Joi.boolean().invalid(true).empty(BLANK),
+    }).unknown(),
+    {
+      otherwise: Joi.object().or(
+        'ROOT_USER_PASSWORD',
+        'ROOT_USER_PASSWORD_FILE',
+      ),
+    },
+  )
 
 /**
  * Delete the blank settings, and blank Node variables, from an environment. A

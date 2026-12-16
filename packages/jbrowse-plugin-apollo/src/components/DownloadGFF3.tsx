@@ -77,10 +77,14 @@ export function DownloadGFF3({
     event.preventDefault()
     setErrorMessage('')
 
-    await (internetAccountConfigId
-      ? exportFromCollaborationServer(internetAccountConfigId)
-      : downloadAssemblyGFF3(assemblyName))
-    handleClose()
+    try {
+      await (internetAccountConfigId
+        ? exportFromCollaborationServer(internetAccountConfigId)
+        : downloadAssemblyGFF3(assemblyName))
+      handleClose()
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error))
+    }
   }
 
   async function exportFromCollaborationServer(
@@ -100,12 +104,9 @@ export function DownloadGFF3({
     })
     const response = await apolloFetch(uri, { method: 'GET' })
     if (!response.ok) {
-      const newErrorMessage = await createFetchErrorMessage(
-        response,
-        'Error when exporting ID',
+      throw new Error(
+        await createFetchErrorMessage(response, 'Error when exporting ID'),
       )
-      setErrorMessage(newErrorMessage)
-      return
     }
     const { exportID } = (await response.json()) as { exportID: string }
 
@@ -183,7 +184,7 @@ function getAssemblyGFF3Stream(assemblyName: string): ReadableStream<string> {
   )
 }
 
-async function downloadAssemblyGFF3(assemblyName: string) {
+export async function downloadAssemblyGFF3(assemblyName: string) {
   const stream = getAssemblyGFF3Stream(assemblyName)
   const fileName = `${assemblyName}.gff3`
   try {
@@ -197,17 +198,31 @@ async function downloadAssemblyGFF3(assemblyName: string) {
     const writable = await handle.createWritable()
     await stream.pipeTo(writable)
   } catch {
-    const blob = await new Response(stream).blob()
-    saveAs(blob, fileName)
+    saveAs(await streamToBlob(stream), fileName)
   }
+}
+
+// Collects the stream into a Blob for browsers without showSaveFilePicker.
+// Blob encodes string parts as UTF-8, whereas new Response(stream) only
+// accepts a stream of bytes and fails on a stream of strings.
+async function streamToBlob(stream: ReadableStream<string>): Promise<Blob> {
+  const parts: string[] = []
+  const reader = stream.getReader()
+  for (let result = await reader.read(); !result.done; ) {
+    parts.push(result.value)
+    result = await reader.read()
+  }
+  return new Blob(parts, { type: 'text/plain' })
 }
 
 async function* getFeaturesForAssembly(assemblyName: string) {
   const db = await openDb(assemblyName, [])
   for (const storeName of db.objectStoreNames) {
-    const tx = db.transaction(storeName)
-    for await (const cursor of tx.store.iterate()) {
-      yield cursor.value
+    if (storeName.startsWith('features-')) {
+      const tx = db.transaction(storeName)
+      for await (const cursor of tx.store.iterate()) {
+        yield cursor.value
+      }
     }
   }
   db.close()

@@ -1,12 +1,7 @@
-import * as crypto from 'node:crypto'
-import type EventEmitter from 'node:events'
 import * as fs from 'node:fs'
 import { stdin } from 'node:process'
 
 import type { Response } from 'undici'
-
-export const CLI_SERVER_ADDRESS = 'http://127.0.0.1:5657'
-export const CLI_SERVER_ADDRESS_CALLBACK = `${CLI_SERVER_ADDRESS}/auth/callback`
 
 export interface UserCredentials {
   accessToken: string
@@ -28,14 +23,15 @@ export async function createFetchErrorMessage(
   return `${additionalText ? `${additionalText} - ` : ''}${responseMessage}`
 }
 
-/**
- * @deprecated Use this function while we wait to resolve the TypeError when using localhost in fetch.
- */
-export function localhostToAddress(url: string) {
-  /** This is hacked function that should become redundant: On my MacOS (?)
-   * localhost must be converted to address otherwise fetch throws TypeError
-   * */
-  return url.replace('//localhost', '127.0.0.1')
+export function createApiURL(address: string, endpoint: string): URL {
+  const base = new URL(address)
+  // On some systems (macOS?) fetch throws a TypeError for localhost, so use
+  // the loopback address instead
+  if (base.hostname === 'localhost') {
+    base.hostname = '127.0.0.1'
+  }
+  base.pathname = `${base.pathname.replace(/\/+$/, '')}/`
+  return new URL(endpoint, base)
 }
 
 export function filterJsonList(
@@ -51,49 +47,6 @@ export function filterJsonList(
     }
   }
   return results
-}
-
-export const generatePkceChallenge = (): {
-  state: string
-  codeVerifier: string
-  codeChallenge: string
-} => {
-  const codeVerifier = crypto.randomBytes(64).toString('hex')
-
-  const codeChallenge = crypto
-    .createHash('sha256')
-    .update(codeVerifier)
-    .digest('base64')
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
-
-  return {
-    state: crypto.randomBytes(32).toString('hex'),
-    codeVerifier,
-    codeChallenge,
-  }
-}
-
-export const waitFor = <T>(
-  eventName: string,
-  emitter: EventEmitter,
-): Promise<T> => {
-  const promise = new Promise<T>((resolve, reject) => {
-    const handleEvent = (eventData: T): void => {
-      if (eventData instanceof Error) {
-        reject(eventData)
-      } else {
-        resolve(eventData)
-      }
-
-      emitter.removeListener(eventName, handleEvent)
-    }
-
-    emitter.addListener(eventName, handleEvent)
-  })
-
-  return promise
 }
 
 export async function readStdin() {

@@ -109,6 +109,18 @@ describe('AuthenticationService purge of a Curatorium user', () => {
     expect(userModel.docs.map((doc) => doc.email)).toEqual([OTHER_EMAIL])
   })
 
+  it('deletes a user whose stored email differs from the token only in case', async () => {
+    // An ORCID iD can end in the check character X; a user pre-approved in
+    // Apollo is stored with the email in lower case.
+    const email = '0000-0001-0000-000X@apollo.curatorium.local'
+    await userModel.create({ email: email.toLowerCase(), role: 'user' })
+
+    await expect(
+      service.purgeCuratoriumUser(signInnerJwt(buildPurgeClaims({ email }))),
+    ).resolves.toEqual({ status: 'deleted' })
+    expect(userModel.docs).toEqual([])
+  })
+
   it('answers absent when no user has that email', async () => {
     await expect(
       service.purgeCuratoriumUser(signInnerJwt(buildPurgeClaims())),

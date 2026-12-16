@@ -12,6 +12,8 @@ on:
       - '!.github/**'
       - '.github/workflows/pull_request.yml'
 
+permissions: {}
+
 # Each job uploads its coverage reports to Codecov, and also as an artifact for
 # running scripts/coverageMatrix.ts locally. Extract each artifact at the repo
 # root to put the reports where the script expects them.
@@ -20,13 +22,17 @@ jobs:
   lint:
     name: Strict lint
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v7
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v7
+        uses: actions/checkout@v7.0.1
         with:
-          node-version: 24.14
+          persist-credentials: false
+      - name: Use Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: yarn
       - name: Install
         run: yarn --immutable
@@ -37,17 +43,52 @@ jobs:
         working-directory: packages/apollo-shared
       - name: Lint codebase
         run: yarn eslint --max-warnings 0
+      - name: Type check config files and scripts
+        run: yarn typecheck:node
+      - name: Check OpenAPI document is up to date
+        run: |
+          yarn workspace @apollo-annotation/collaboration-server run openapi
+          if [ -n "$(git status --porcelain -- packages/apollo-collaboration-server/openapi.json)" ]; then
+            git diff -- packages/apollo-collaboration-server/openapi.json
+            echo "::error file=packages/apollo-collaboration-server/openapi.json::The OpenAPI document is out of date. Run 'yarn workspace @apollo-annotation/collaboration-server run openapi' and commit the result."
+            exit 1
+          fi
+
+  website:
+    name: Website build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.14
+          cache: yarn
+      - name: Install
+        run: yarn --immutable
+      - name: Build website
+        run: yarn build
+        working-directory: packages/website
 
   unit:
     name: Unit tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v7
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v7
+        uses: actions/checkout@v7.0.1
         with:
-          node-version: 24.14
+          persist-credentials: false
+      - name: Use Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: yarn
       - name: Install
         run: yarn --immutable
@@ -60,20 +101,28 @@ jobs:
         run: yarn run test:ci
         working-directory: packages/apollo-shared
       - name: Upload unit-shared coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
+          # The action's SHA doesn't pin the CLI it downloads, so pin it here
+          version: v11.3.2
           token: ${{ secrets.CODECOV_TOKEN }}
           files: packages/apollo-shared/coverage/lcov.info
           flags: unit-shared
           disable_search: true
+
+      # apollo-cli unit tests
+      - name: Run apollo-cli unit tests
+        run: yarn run test:unit
+        working-directory: packages/apollo-cli
 
       # jbrowse-plugin-apollo tests
       - name: Run jbrowse-plugin-apollo tests
         run: yarn run test:ci
         working-directory: packages/jbrowse-plugin-apollo
       - name: Upload unit-plugin coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
+          version: v11.3.2
           token: ${{ secrets.CODECOV_TOKEN }}
           files: packages/jbrowse-plugin-apollo/coverage/lcov.info
           flags: unit-plugin
@@ -84,8 +133,9 @@ jobs:
         run: yarn run test:ci
         working-directory: packages/apollo-collaboration-server
       - name: Upload unit-server coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
+          version: v11.3.2
           token: ${{ secrets.CODECOV_TOKEN }}
           files: packages/apollo-collaboration-server/coverage/lcov.info
           flags: unit-server
@@ -98,7 +148,7 @@ jobs:
           cp --parents packages/*/coverage/lcov.info coverage-artifact/
       - name: Upload coverage reports artifact
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-unit
           path: coverage-artifact/
@@ -106,14 +156,22 @@ jobs:
 
   e2e:
     name: Cypress tests
-    runs-on: ubuntu-latest
+    # MongoDB 8 refuses to start on the ubuntu-24.04 runner's 7.0 kernel. Go
+    # back to ubuntu-latest once MongoDB 8.0.37/8.3.16 are out.
+    # https://github.com/actions/runner-images/issues/15005
+    # https://jira.mongodb.org/browse/SERVER-131779
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v7
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v7
+        uses: actions/checkout@v7.0.1
         with:
-          node-version: 24.14
+          persist-credentials: false
+      - name: Use Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: yarn
       - name: Install
         run: yarn --immutable
@@ -130,21 +188,22 @@ jobs:
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run:
-          exec yarn --cwd packages/apollo-collaboration-server/test/data/ serve
-          --listen 3131
+        run: exec yarn serve --listen 3131 test/data/
+        working-directory: packages/apollo-collaboration-server
       - name: Start plugin file server
         id: plugin-server
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run: exec yarn --cwd packages/jbrowse-plugin-apollo start:server
+        run: exec yarn start:server
+        working-directory: packages/jbrowse-plugin-apollo
       - name: Start JBrowse file server
         id: jbrowse-server
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run: exec yarn --cwd packages/jbrowse-plugin-apollo browse
+        run: exec yarn browse
+        working-directory: packages/jbrowse-plugin-apollo
       # `exec` so the SIGTERM from `cancel` goes to yarn, which passes it on to
       # the server so it can write its coverage before exiting
       - name: Start apollo-collaboration-server
@@ -152,9 +211,8 @@ jobs:
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run:
-          exec yarn --cwd packages/apollo-collaboration-server
-          cypress:start:coverage
+        run: exec yarn cypress:start:coverage
+        working-directory: packages/apollo-collaboration-server
       # Starting apollo builds shared and the server, so wait for it to finish
       # before the plugin build (which also builds shared)
       - name: Wait for servers to start
@@ -166,6 +224,30 @@ jobs:
         id: e2e-tests
         run: yarn run test:e2e:coverage
         working-directory: packages/jbrowse-plugin-apollo
+      # Also uploaded when tests passed on a retry, to help debug flaky tests
+      - name: Upload Cypress failure screenshots
+        if: ${{ !cancelled() && steps.e2e-tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cypress-screenshots
+          path: packages/jbrowse-plugin-apollo/cypress/screenshots/
+          if-no-files-found: ignore
+      # cypress-image-diff only writes a diff image when a comparison fails.
+      # Baselines and the JSON report are included so the HTML report can be
+      # viewed locally after extracting the artifact in
+      # packages/jbrowse-plugin-apollo/cypress.
+      - name: Upload image diff screenshots
+        if:
+          ${{ !cancelled() && steps.e2e-tests.outcome != 'skipped' &&
+          hashFiles('packages/jbrowse-plugin-apollo/cypress/cypress-image-diff-screenshots/diff/**')
+          != '' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cypress-image-diff
+          path: |
+            packages/jbrowse-plugin-apollo/cypress/cypress-image-diff-screenshots/
+            packages/jbrowse-plugin-apollo/cypress/cypress-image-diff-html-report/
+          if-no-files-found: ignore
       # Stop apollo before writing the coverage reports so its coverage is
       # written first
       - name: Stop apollo
@@ -183,8 +265,9 @@ jobs:
         working-directory: packages/jbrowse-plugin-apollo
       - name: Upload e2e coverage to Codecov
         if: ${{ !cancelled() && steps.e2e-coverage.outcome == 'success' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
+          version: v11.3.2
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/e2e-browser/lcov.info,coverage/e2e-server/lcov.info
           flags: e2e
@@ -198,7 +281,7 @@ jobs:
           cp --parents coverage/e2e-*/lcov.info coverage-artifact/
       - name: Upload coverage reports artifact
         if: ${{ !cancelled() && steps.e2e-coverage.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-e2e
           path: coverage-artifact/
@@ -206,14 +289,22 @@ jobs:
 
   cli:
     name: CLI tests
-    runs-on: ubuntu-latest
+    # MongoDB 8 refuses to start on the ubuntu-24.04 runner's 7.0 kernel. Go
+    # back to ubuntu-latest once MongoDB 8.0.37/8.3.16 are out.
+    # https://github.com/actions/runner-images/issues/15005
+    # https://jira.mongodb.org/browse/SERVER-131779
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v7
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v7
+        uses: actions/checkout@v7.0.1
         with:
-          node-version: 24.14
+          persist-credentials: false
+      - name: Use Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: yarn
       - name: Install
         run: yarn --immutable
@@ -227,9 +318,8 @@ jobs:
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run:
-          exec yarn --cwd packages/apollo-collaboration-server/test/data/ serve
-          --listen 3131
+        run: exec yarn serve --listen 3131 test/data/
+        working-directory: packages/apollo-collaboration-server
       # `exec` so the SIGTERM from `cancel` goes to yarn, which passes it on to
       # the server so it can write its coverage before exiting
       - name: Start apollo-collaboration-server
@@ -237,9 +327,8 @@ jobs:
         background: true
         # Exits non-zero when it's stopped
         continue-on-error: true
-        run:
-          exec yarn --cwd packages/apollo-collaboration-server
-          test:cli:start:coverage
+        run: exec yarn test:cli:start:coverage
+        working-directory: packages/apollo-collaboration-server
       # Starting apollo builds shared and the server, so wait for it to finish
       # before the CLI build
       - name: Wait for apollo to start
@@ -248,10 +337,12 @@ jobs:
           sleep 2; done'
       # Checks that the packed CLI installs and runs. The full test suite runs
       # against the repo's build so its coverage maps back to the source.
+      # Installing without the lockfile is intended, since that's how users
+      # install it, but dependency install scripts are skipped.
       - name: Install CLI
-        run: |
+        run: | # zizmor: ignore[adhoc-packages]
           yarn pack
-          npm install --global package.tgz
+          npm install --global --ignore-scripts package.tgz
           apollo --help
         working-directory: packages/apollo-cli
       - name: Run CLI tests
@@ -269,8 +360,9 @@ jobs:
         working-directory: packages/apollo-cli
       - name: Upload cli coverage to Codecov
         if: ${{ !cancelled() && steps.cli-coverage.outcome == 'success' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
+          version: v11.3.2
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/cli/lcov.info
           flags: cli
@@ -282,7 +374,7 @@ jobs:
           cp --parents coverage/cli/lcov.info coverage-artifact/
       - name: Upload coverage reports artifact
         if: ${{ !cancelled() && steps.cli-coverage.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-cli
           path: coverage-artifact/

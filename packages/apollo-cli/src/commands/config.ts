@@ -10,10 +10,11 @@ import {
   ConfigError,
   KEYS,
   optionDesc,
+  validateAddress,
 } from '../ApolloConf.js'
 import { BaseCommand } from '../baseCommand.js'
 import { envUnlessBlank } from '../env.js'
-import { createFetchErrorMessage, localhostToAddress } from '../utils.js'
+import { createApiURL, createFetchErrorMessage } from '../utils.js'
 
 export default class ApolloConfig extends BaseCommand<typeof ApolloConfig> {
   static summary = 'Get or set apollo configuration options'
@@ -180,6 +181,7 @@ export default class ApolloConfig extends BaseCommand<typeof ApolloConfig> {
     const answer = await input({
       message: 'Server address and port:',
       default: currentAddress,
+      validate: (value) => validateAddress(value.trim()) ?? true,
     })
     return answer.trim()
   }
@@ -197,7 +199,7 @@ export default class ApolloConfig extends BaseCommand<typeof ApolloConfig> {
   private async getLoginTypes(
     address: string,
   ): Promise<{ name: string; needsPopup: boolean; message: string }[]> {
-    const response = await fetch(localhostToAddress(`${address}/auth/types`))
+    const response = await fetch(createApiURL(address, 'auth/types'))
     if (!response.ok) {
       const errorMessage = await createFetchErrorMessage(
         response,

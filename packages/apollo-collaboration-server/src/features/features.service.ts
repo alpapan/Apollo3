@@ -1,13 +1,22 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 import { Readable } from 'node:stream'
-import { ReadableStream } from 'node:stream/web'
+import { ReadableStream, TransformStream } from 'node:stream/web'
 
 import {
+  type CheckResultDocument,
   Feature,
   type FeatureDocument,
   RefSeq,
   type RefSeqDocument,
 } from '@apollo-annotation/schemas'
+import {
+  type DensityStrand,
+  type FeatureDensity,
+  alignBins,
+  coverageFromBoundaries,
+  densityStrands,
+  getDensityStrand,
+} from '@apollo-annotation/shared'
 import {
   Inject,
   Injectable,
@@ -16,7 +25,7 @@ import {
   forwardRef,
 } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import { Model } from 'mongoose'
+import { Model, Types } from 'mongoose'
 
 import { ChecksService } from '../checks/checks.service.js'
 import type { FeatureRangeSearchDto } from '../entity/gff3Object.dto.js'
@@ -26,7 +35,26 @@ import type {
   FeatureCountRequest,
   GetByIndexedIdRequest,
 } from './dto/feature.dto.js'
-import { CheckFeatureStream, DocToJSONArrayStream } from './transforms.js'
+import {
+  CheckFeatureStream,
+  DocToJSONArrayStream,
+  lazyStream,
+} from './transforms.js'
+
+interface BinGroup {
+  _id: { bin: number; strand?: number | null }
+  count: number
+}
+
+function binCountPairs(groups: BinGroup[], densityStrand?: DensityStrand) {
+  return groups
+    .filter(
+      ({ _id }) =>
+        densityStrand === undefined ||
+        getDensityStrand(_id.strand) === densityStrand,
+    )
+    .map(({ _id, count }): [number, number] => [_id.bin, count])
+}
 
 @Injectable()
 export class FeaturesService {
@@ -53,11 +81,11 @@ export class FeaturesService {
       number | string | { $lte: number } | { $gte: number }
     > = { status: 0 }
 
-    if (end) {
-      filter.start = { $lte: end }
+    if (end !== undefined) {
+      filter.min = { $lte: end }
     }
-    if (start) {
-      filter.end = { $gte: start }
+    if (start !== undefined) {
+      filter.max = { $gte: start }
     }
 
     if (refSeqId) {
@@ -79,6 +107,117 @@ export class FeaturesService {
 
     this.logger.debug(`Number of features is ${count}`)
     return count
+  }
+
+  /**
+   * Count the features overlapping a range, and how many overlap each bin of
+   * the range expanded to multiples of `binSize`
+   * @param featureTypes - only count top-level features of these types, or
+   * all features if empty
+   */
+  async getFeatureDensity(
+    refSeq: string,
+    start: number,
+    end: number,
+    binSize: number,
+    featureTypes: string[] = [],
+  ): Promise<FeatureDensity> {
+    const aligned = alignBins(start, end, binSize)
+    const alignedEnd = aligned.start + aligned.nBins * binSize
+    // These mirror binRange() in @apollo-annotation/shared
+    const firstBin = {
+      $max: [
+        0,
+        {
+          $floor: {
+            $divide: [{ $subtract: ['$min', aligned.start] }, binSize],
+          },
+        },
+      ],
+    }
+    const featureEnd = { $max: ['$max', { $add: ['$min', 1] }] }
+    const endBin = {
+      $add: [
+        {
+          $min: [
+            aligned.nBins - 1,
+            {
+              $floor: {
+                $divide: [
+                  { $subtract: [featureEnd, aligned.start + 1] },
+                  binSize,
+                ],
+              },
+            },
+          ],
+        },
+        1,
+      ],
+    }
+    // Aggregations aren't cast by mongoose, so cast the ObjectId here
+    const [result] = await this.featureModel.aggregate<{
+      count: { count: number }[]
+      firstBins: BinGroup[]
+      endBins: BinGroup[]
+    }>([
+      {
+        $match: {
+          refSeq: new Types.ObjectId(refSeq),
+          min: { $lt: alignedEnd },
+          max: { $gt: aligned.start },
+          status: 0,
+          ...(featureTypes.length > 0 && { type: { $in: featureTypes } }),
+        },
+      },
+      { $project: { _id: 0, min: 1, max: 1, strand: 1 } },
+      {
+        $facet: {
+          count: [
+            { $match: { min: { $lt: end }, max: { $gt: start } } },
+            { $count: 'count' },
+          ],
+          firstBins: [
+            {
+              $group: {
+                _id: { bin: firstBin, strand: '$strand' },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+          endBins: [
+            {
+              $group: {
+                _id: { bin: endBin, strand: '$strand' },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ])
+    if (!result) {
+      throw new Error('Feature density aggregation returned no result')
+    }
+    return {
+      count: result.count.at(0)?.count ?? 0,
+      start: aligned.start,
+      binSize,
+      bins: coverageFromBoundaries(
+        binCountPairs(result.firstBins),
+        binCountPairs(result.endBins),
+        aligned.nBins,
+      ),
+      strandBins: Object.fromEntries(
+        densityStrands.map((densityStrand) => [
+          densityStrand,
+          coverageFromBoundaries(
+            binCountPairs(result.firstBins, densityStrand),
+            binCountPairs(result.endBins, densityStrand),
+            aligned.nBins,
+          ),
+        ]),
+      ) as Record<DensityStrand, number[]>,
+    }
   }
 
   async getByIndexedId(getByIndexedIdRequest: GetByIndexedIdRequest) {
@@ -253,15 +392,53 @@ export class FeaturesService {
    * @returns a stream of the JSON body `[[...features],[...checkResults]]`
    */
   findByRangeStream(searchDto: FeatureRangeSearchDto): Readable {
+    // Record the span and IDs of the returned features so the checkResults
+    // can be limited to those features, including checks outside the window
+    let min = Number.POSITIVE_INFINITY
+    let max = Number.NEGATIVE_INFINITY
+    const featureIds = new Set<string>()
     const featuresStream = Readable.toWeb(
       this.featureModel.find(this.byRangeQuery(searchDto)).cursor(),
     )
       .pipeThrough(new CheckFeatureStream(this.checksService))
+      .pipeThrough(
+        new TransformStream<FeatureDocument, FeatureDocument>({
+          transform(doc, controller) {
+            min = Math.min(min, doc.min)
+            max = Math.max(max, doc.max)
+            for (const id of doc.allIds) {
+              featureIds.add(id)
+            }
+            controller.enqueue(doc)
+          },
+        }),
+      )
       .pipeThrough(new DocToJSONArrayStream())
 
-    const checkResultsStream = Readable.toWeb(
-      this.checksService.findByRangeCursor(searchDto),
-    ).pipeThrough(new DocToJSONArrayStream())
+    // Don't query the checkResults until the features stream is done, since
+    // CheckFeatureStream updates them as it goes
+    const checkResultsStream = lazyStream(() => {
+      if (featureIds.size === 0) {
+        return ReadableStream.from(['[]'])
+      }
+      return Readable.toWeb(
+        this.checksService.findByRangeCursor({
+          refSeq: searchDto.refSeq,
+          start: min,
+          end: max,
+        }),
+      )
+        .pipeThrough(
+          new TransformStream<CheckResultDocument, CheckResultDocument>({
+            transform(doc, controller) {
+              if (doc.ids.some((id) => featureIds.has(id.toString()))) {
+                controller.enqueue(doc)
+              }
+            },
+          }),
+        )
+        .pipeThrough(new DocToJSONArrayStream())
+    })
 
     const openBracket = new ReadableStream<string>({
       start(controller) {

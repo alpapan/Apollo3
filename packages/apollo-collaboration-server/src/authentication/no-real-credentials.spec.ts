@@ -44,8 +44,8 @@ const BOOTSTRAP_PLACEHOLDER_PREFIX = 'CHANGE_ME'
 // development credentials, the vendored Yarn release, and the synthetic samples
 // of this file. An edited line has another digest, so it is judged.
 const ACCEPTED_LINES: Record<string, string[]> = {
-  '.yarn/releases/yarn-4.18.0.cjs': [
-    'c286dc1ca5992c689cc0042a62f80fd7f00b29d906b10c3c9e6939d7d9447320',
+  '.yarn/releases/yarn-4.18.1.cjs': [
+    'b6690d795c776b1df8b2ee7951d0eaeb917c89abfe8d16d68187560467399124',
     '66babed4c6e21b5285f28529d24b0b2921a5e5d9e49ea4cff74542729c3841d6',
   ],
   'packages/apollo-cli/test_data/complete_config.yml': [

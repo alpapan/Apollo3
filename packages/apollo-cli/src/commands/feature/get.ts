@@ -1,3 +1,4 @@
+import type { CheckResultSnapshot } from '@apollo-annotation/mst'
 import { Flags } from '@oclif/core'
 
 import { BaseCommand } from '../../baseCommand.js'
@@ -16,6 +17,11 @@ export default class Get extends BaseCommand<typeof Get> {
         'Get features intersecting chr1:1..1000. You can omit the assembly name if there are no other reference sequences named chr1:',
       command:
         '<%= config.bin %> <%= command.id %> -a myAssembly -r chr1 -s 1 -e 1000',
+    },
+    {
+      description: 'Get features and validation checks as [features, checks]:',
+      command:
+        '<%= config.bin %> <%= command.id %> -a myAssembly --include-checks',
     },
   ]
 
@@ -37,6 +43,9 @@ export default class Get extends BaseCommand<typeof Get> {
       char: 'e',
       description: 'End coordinate',
     }),
+    'include-checks': Flags.boolean({
+      description: 'Output [features, checks] instead of only features',
+    }),
   }
 
   public async run(): Promise<void> {
@@ -52,28 +61,39 @@ export default class Get extends BaseCommand<typeof Get> {
       flags.assembly,
     )
 
-    const results: object[] = []
+    const features: object[] = []
+    const checks: CheckResultSnapshot[] = []
     for (const refseq of refseqIds) {
-      const json = await this.getFeatures(refseq, flags.start, endCoord)
-      for (const x of json[0] as object[]) {
-        results.push(x)
-      }
+      const [refseqFeatures, refseqChecks] = await this.getFeatures(
+        refseq,
+        flags.start,
+        endCoord,
+      )
+      features.push(...refseqFeatures)
+      checks.push(...refseqChecks)
     }
-    this.log(JSON.stringify(results, null, 2))
+    if (flags['include-checks']) {
+      checks.sort((a, b) => a.start - b.start)
+      this.log(JSON.stringify([features, checks], null, 2))
+    } else {
+      this.log(JSON.stringify(features, null, 2))
+    }
   }
 
   private async getFeatures(
     refSeq: string,
     start: number,
     end: number,
-  ): Promise<object[]> {
+  ): Promise<[object[], CheckResultSnapshot[]]> {
+    // The server compares against 0-based, half-open feature coordinates, so
+    // convert the 1-based, closed window to match
     const searchParams = new URLSearchParams({
       refSeq,
       start: start.toString(),
-      end: end.toString(),
+      end: (end - 1).toString(),
     })
     return (await this.get(
       `features/getFeatures?${searchParams.toString()}`,
-    )) as object[]
+    )) as [object[], CheckResultSnapshot[]]
   }
 }

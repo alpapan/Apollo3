@@ -1,5 +1,6 @@
 import js from '@eslint/js'
 import pluginReact from '@eslint-react/eslint-plugin'
+import { defineConfig } from 'eslint/config'
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
 import pluginCypress from 'eslint-plugin-cypress/flat'
 import pluginImportX from 'eslint-plugin-import-x'
@@ -10,10 +11,10 @@ import pluginUnicorn from 'eslint-plugin-unicorn'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-/** @type {import('eslint').Linter.Config[]} */
-export default [
+export default defineConfig([
   {
     ignores: [
+      '.claude/',
       '.pnp.*',
       '.pixi/',
       '.yarn/',
@@ -21,7 +22,11 @@ export default [
       '**/build/',
       '**/coverage/',
       '**/dist/',
+      // Generated while building the OpenAPI document
+      'packages/apollo-collaboration-server/dist-openapi/',
+      'packages/apollo-collaboration-server/src/openapi-metadata.ts',
       'packages/website/.docusaurus/',
+      'packages/website/docs/03-multi-user/03-guides/05-rest-api/reference/',
       'packages/jbrowse-plugin-apollo/.jbrowse/',
     ],
   },
@@ -33,7 +38,10 @@ export default [
   {
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
-      parserOptions: { projectService: true },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     plugins: {
       tsdoc: pluginTSDoc,
@@ -172,4 +180,4 @@ export default [
       'unicorn/no-useless-undefined': 'off',
     },
   },
-]
+])

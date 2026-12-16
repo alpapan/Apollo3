@@ -6,7 +6,7 @@ import {
 import type PluginManager from '@jbrowse/core/PluginManager'
 import type { AnyConfigurationSchemaType } from '@jbrowse/core/configuration'
 import type { MenuItem } from '@jbrowse/core/ui'
-import { getFrame } from '@jbrowse/core/util'
+import { getFrame, getSession } from '@jbrowse/core/util'
 import { type Instance, addDisposer, cast } from '@jbrowse/mobx-state-tree'
 import { autorun } from 'mobx'
 import type { CSSProperties } from 'react'
@@ -15,10 +15,14 @@ import {
   type Edge,
   type MousePosition,
   type MousePositionWithFeature,
+  getDraggedEdgeLocation,
+  getLocationChangesProblem,
   getMousePosition,
   getPropagatedLocationChanges,
   isMousePositionWithFeature,
+  setCanvasSize,
 } from '../../util'
+import { getRowContents } from '../rows'
 import type { CanvasMouseEvent } from '../types'
 
 import { renderingModelFactory } from './rendering'
@@ -49,10 +53,10 @@ export function mouseEventsModelIntermediateFactory(
       getMousePosition(event: React.MouseEvent): MousePosition {
         const mousePosition = getMousePosition(event, self.lgv)
         const { bp, regionNumber, y } = mousePosition
-        const row = Math.floor(y / self.apolloRowHeight) + 1
-        const featureLayout = self.featureLayouts[regionNumber]
-        const layoutRow = featureLayout.get(row)
-        if (!layoutRow) {
+        const row = Math.floor(y / self.apolloRowHeight)
+        const rowContents = getRowContents(row, self.showFeatureLabels)
+        const region = self.lgv.displayedRegions.at(regionNumber)
+        if (!rowContents || !region) {
           return mousePosition
         }
         const { featureTypeOntology } =
@@ -60,56 +64,66 @@ export function mouseEventsModelIntermediateFactory(
         if (!featureTypeOntology) {
           throw new Error('featureTypeOntology is undefined')
         }
-        const foundFeature = self.geneTrackRowNums.includes(row)
-          ? layoutRow.find(
-              (f) =>
-                f.feature.type == 'exon' &&
-                bp >= f.feature.min &&
-                bp <= f.feature.max,
-            ) ??
-            layoutRow.find((f) => bp >= f.feature.min && bp <= f.feature.max)
-          : layoutRow.find((f) => {
-              const { feature } = f
-              const featureID = feature.attributes.get('gff_id')?.toString()
-              const isTranscript =
-                featureTypeOntology.isTypeOf(feature.type, 'transcript') ||
-                featureTypeOntology.isTypeOf(
-                  feature.type,
-                  'pseudogenic_transcript',
-                )
-              if (!isTranscript) {
-                return false
-              }
-              for (const loc of feature.cdsLocations) {
-                for (const cds of loc) {
-                  const frame = getFrame(
+        const genes = self
+          .getGenesInRegion(region)
+          .filter((gene) => bp >= gene.min && bp < gene.max)
+        const transcripts = genes.flatMap((gene) =>
+          [...(gene.children?.values() ?? [])].filter(
+            (child) =>
+              featureTypeOntology.isTypeOf(child.type, 'transcript') ||
+              featureTypeOntology.isTypeOf(child.type, 'pseudogenic_transcript'),
+          ),
+        )
+        let feature: AnnotationFeature | undefined
+        if (rowContents.type === 'gene') {
+          const { strand } = rowContents
+          feature =
+            transcripts
+              .flatMap((transcript) => [
+                ...(transcript.children?.values() ?? []),
+              ])
+              .find(
+                (exon) =>
+                  featureTypeOntology.isTypeOf(exon.type, 'exon') &&
+                  (exon.strand === 1 ? 1 : -1) === strand &&
+                  bp >= exon.min &&
+                  bp < exon.max,
+              ) ?? genes.find((gene) => (gene.strand === 1 ? 1 : -1) === strand)
+        } else {
+          const { frame } = rowContents
+          feature = transcripts.find((transcript) => {
+            const featureID = transcript.attributes.get('gff_id')?.toString()
+            if (featureID && self.filteredTranscripts.includes(featureID)) {
+              return false
+            }
+            return transcript.cdsLocations
+              .flat()
+              .some(
+                (cds) =>
+                  bp >= cds.min &&
+                  bp < cds.max &&
+                  getFrame(
                     cds.min,
                     cds.max,
-                    feature.strand ?? 1,
+                    transcript.strand ?? 1,
                     cds.phase,
-                  )
-                  const frameOffsets = self.showFeatureLabels
-                    ? [0, 5, 3, 1, 15, 13, 11]
-                    : [0, 2, 1, 0, 8, 7, 6]
-                  const rowNum = frameOffsets.at(frame)
-                  if (row === rowNum && bp >= cds.min && bp <= cds.max) {
-                    return (
-                      featureID === undefined ||
-                      !self.filteredTranscripts.includes(featureID)
-                    )
-                  }
-                }
-              }
-              return false
-            })
-        if (!foundFeature) {
+                  ) === frame,
+              )
+          })
+        }
+        if (!feature) {
           return mousePosition
         }
-        const { feature } = foundFeature
-        return {
-          ...mousePosition,
-          feature,
+        return { ...mousePosition, feature }
+      },
+      /** Where the edge being dragged would land, if one is being dragged */
+      get draggedEdgeLocation() {
+        const { apolloDragging, lgv } = self
+        if (!apolloDragging) {
+          return
         }
+        const region = lgv.displayedRegions[apolloDragging.start.regionNumber]
+        return getDraggedEdgeLocation(apolloDragging, region)
       },
     }))
     .actions((self) => ({
@@ -166,72 +180,91 @@ export function mouseEventsModelFactory(
       return []
     },
   }))
-    .actions((self) => ({
-      // explicitly pass in a feature in case it's not the same as the one in
-      // mousePosition (e.g. if features are drawn overlapping).
-      startDrag(
-        mousePosition: MousePositionWithFeature,
-        feature: AnnotationFeature,
-        edge: Edge,
-        shrinkParent = false,
-      ) {
-        self.apolloDragging = {
-          start: mousePosition,
-          current: mousePosition,
-          feature,
-          edge,
-          shrinkParent,
+    .actions((self) => {
+      function cancelDragListener(event: KeyboardEvent) {
+        if (event.key === 'Escape') {
+          self.setDragging()
         }
-      },
-      endDrag() {
-        if (!self.apolloDragging) {
-          throw new Error('endDrag() called with no current drag in progress')
-        }
-        const { current, edge, feature, start, shrinkParent } =
-          self.apolloDragging
-        // don't do anything if it was only dragged a tiny bit
-        if (Math.abs(current.x - start.x) <= 4) {
+      }
+      return {
+        // explicitly pass in a feature in case it's not the same as the one in
+        // mousePosition (e.g. if features are drawn overlapping).
+        startDrag(
+          mousePosition: MousePositionWithFeature,
+          feature: AnnotationFeature,
+          edge: Edge,
+          shrinkParent = false,
+        ) {
+          globalThis.addEventListener('keydown', cancelDragListener, true)
+          self.apolloDragging = {
+            start: mousePosition,
+            current: mousePosition,
+            feature,
+            edge,
+            shrinkParent,
+          }
+        },
+        endDrag() {
+          globalThis.removeEventListener('keydown', cancelDragListener, true)
+          if (!self.apolloDragging) {
+            throw new Error('endDrag() called with no current drag in progress')
+          }
+          const { draggedEdgeLocation } = self
+          const { edge, feature, start, shrinkParent } = self.apolloDragging
           self.setDragging()
           self.setCursor()
-          return
-        }
-        const { displayedRegions } = self.lgv
-        const region = displayedRegions[start.regionNumber]
-        const assembly = self.getAssemblyId(region.assemblyName) as string
-        const changes = getPropagatedLocationChanges(
-          feature,
-          current.bp,
-          edge,
-          shrinkParent,
-        )
+          if (
+            draggedEdgeLocation !== undefined &&
+            draggedEdgeLocation !== feature[edge]
+          ) {
+            const { displayedRegions } = self.lgv
+            const region = displayedRegions[start.regionNumber]
+            const assembly = self.getAssemblyId(region.assemblyName) as string
+            const changes = getPropagatedLocationChanges(
+              feature,
+              draggedEdgeLocation,
+              edge,
+              shrinkParent,
+              self.session,
+            )
 
-        const change: LocationEndChange | LocationStartChange =
-          edge === 'max'
-            ? new LocationEndChange({
-                typeName: 'LocationEndChange',
-                changedIds: changes.map((c) => c.featureId),
-                changes: changes.map((c) => ({
-                  featureId: c.featureId,
-                  oldEnd: c.oldLocation,
-                  newEnd: c.newLocation,
-                })),
-                assembly,
-              })
-            : new LocationStartChange({
-                typeName: 'LocationStartChange',
-                changedIds: changes.map((c) => c.featureId),
-                changes: changes.map((c) => ({
-                  featureId: c.featureId,
-                  oldStart: c.oldLocation,
-                  newStart: c.newLocation,
-                })),
-                assembly,
-              })
-        void self.changeManager.submit(change)
-        self.setDragging()
-        self.setCursor()
-      },
-    }))
+            const problem = getLocationChangesProblem(
+              feature,
+              changes,
+              edge,
+              self.session,
+            )
+            if (problem) {
+              getSession(self).notify(`Edge not moved: ${problem}`, 'warning')
+            } else {
+              const change: LocationEndChange | LocationStartChange =
+                edge === 'max'
+                  ? new LocationEndChange({
+                      typeName: 'LocationEndChange',
+                      changedIds: changes.map((c) => c.featureId),
+                      changes: changes.map((c) => ({
+                        featureId: c.featureId,
+                        oldEnd: c.oldLocation,
+                        newEnd: c.newLocation,
+                      })),
+                      assembly,
+                    })
+                  : new LocationStartChange({
+                      typeName: 'LocationStartChange',
+                      changedIds: changes.map((c) => c.featureId),
+                      changes: changes.map((c) => ({
+                        featureId: c.featureId,
+                        oldStart: c.oldLocation,
+                        newStart: c.newLocation,
+                      })),
+                      assembly,
+                    })
+              void self.changeManager.submit(change)
+            }
+          }
+        },
+      }
+    })
     .actions((self) => ({
       onMouseDown(event: CanvasMouseEvent) {
         const mousePosition = self.getMousePosition(event)
@@ -266,16 +299,17 @@ export function mouseEventsModelFactory(
         }
       },
       onMouseUp(event: CanvasMouseEvent) {
+        // Ending a drag is not a click, so it must not change the selection
+        if (self.apolloDragging) {
+          self.endDrag()
+          return
+        }
         const mousePosition = self.getMousePosition(event)
         if (isMousePositionWithFeature(mousePosition)) {
           const glyph = self.getGlyph(mousePosition.feature)
           glyph.onMouseUp(self, mousePosition, event)
         } else {
           self.setSelectedFeature()
-        }
-
-        if (self.apolloDragging) {
-          self.endDrag()
         }
       },
     }))
@@ -285,21 +319,20 @@ export function mouseEventsModelFactory(
           self,
           autorun(
             () => {
-              // This type is wrong in @jbrowse/core
-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-              if (!self.lgv.initialized || self.regionCannotBeRendered()) {
+              if (!self.lgv.initialized || self.displayMode !== 'features') {
                 return
               }
-              const ctx = self.overlayCanvas?.getContext('2d')
-              if (!ctx) {
+              const { overlayCanvas } = self
+              const ctx = overlayCanvas?.getContext('2d')
+              if (!overlayCanvas || !ctx) {
                 return
               }
-              ctx.clearRect(
-                0,
-                0,
+              setCanvasSize(
+                overlayCanvas,
                 self.lgv.dynamicBlocks.totalWidthPx,
                 self.featuresHeight,
               )
+              ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height)
 
               const { apolloDragging, hoveredFeature } = self
               if (!hoveredFeature) {
@@ -309,9 +342,6 @@ export function mouseEventsModelFactory(
 
               // draw mouseover hovers
               glyph.drawOverlay(self, ctx)
-
-              // draw tooltip on hover
-              glyph.drawTooltip(self, ctx)
 
               // dragging previews
               if (apolloDragging) {

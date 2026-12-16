@@ -68,7 +68,7 @@ function draw(
   block: ContentBlock,
 ) {
   const transcript = cds.parent
-  if (!transcript) {
+  if (!transcript || !isTranscriptFeature(transcript, display.session)) {
     boxGlyph.draw(display, ctx, cds, row, 0, block)
     return
   }

@@ -35,6 +35,11 @@ import { Shell, deleteAllChecks } from './utils.js'
 
 const apollo = envUnlessBlank('APOLLO_BIN') ?? 'yarn dev'
 const P = '--profile testAdmin'
+
+function makeToken(payload: object) {
+  return `e30.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`
+}
+
 // let client = MongoClient
 let client: MongoClient
 let configFile = ''
@@ -125,7 +130,7 @@ void describe('Test CLI', () => {
       `Expected "Invalid setting:" error for wrongly-cased key:\n${p.stderr}`,
     )
 
-    p = new Shell(`${apollo} config ${P} accessType spam`, false)
+    p = new Shell(`${apollo} config ${P} accessType not-a-type`, false)
     assert.strictEqual(
       1,
       p.returncode,
@@ -254,11 +259,102 @@ server.listen(0, () => {
     },
   )
 
+  void globalThis.itName(
+    'Browser login prints a URL and code and polls for the token',
+    async () => {
+      const serverScript = 'test_data/tmp_device_login_server.mjs'
+      fs.writeFileSync(
+        serverScript,
+        `
+import http from 'node:http'
+let polls = 0
+const server = http.createServer((req, res) => {
+  const send = (status, body) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(body))
+  }
+  if (req.url === '/auth/types') {
+    send(200, [{ name: 'my_sso', needsPopup: true, message: 'Sign in with SSO' }])
+    return
+  }
+  let body = ''
+  req.on('data', (chunk) => { body += chunk })
+  req.on('end', () => {
+    if (req.method === 'POST' && req.url === '/auth/device') {
+      if (JSON.parse(body).type !== 'my_sso') {
+        send(400, { message: 'wrong type' })
+        return
+      }
+      send(201, {
+        device_code: 'secret-device-code',
+        user_code: 'BCDF-GHJK',
+        verification_uri: 'https://apollo.example.org/auth/device',
+        verification_uri_complete: 'https://apollo.example.org/auth/device?user_code=BCDF-GHJK',
+        expires_in: 600,
+        interval: 1,
+      })
+      return
+    }
+    if (req.method === 'POST' && req.url === '/auth/device/token') {
+      if (JSON.parse(body).device_code !== 'secret-device-code') {
+        send(400, { error: 'expired_token' })
+        return
+      }
+      polls++
+      if (polls < 3) {
+        send(400, { error: 'authorization_pending' })
+        return
+      }
+      send(201, { token: 'device-login-token' })
+      return
+    }
+    send(404, { message: 'Not found' })
+  })
+})
+server.listen(0, () => {
+  console.log(server.address().port)
+})
+`,
+      )
+      const authServer = spawnChildProcess('node', [serverScript])
+      const authPort: string = await new Promise((resolve) => {
+        authServer.stdout.once('data', (data: Buffer) => {
+          resolve(data.toString().trim())
+        })
+      })
+      const profile = '--profile testDeviceLogin'
+      try {
+        new Shell(
+          `${apollo} config ${profile} address http://localhost:${authPort}`,
+        )
+        new Shell(`${apollo} config ${profile} accessType my_sso`)
+        const p = new Shell(
+          `${apollo} login ${profile} --force --no-browser`,
+          true,
+          60_000,
+        )
+        assert.ok(
+          p.stderr.includes(
+            'https://apollo.example.org/auth/device?user_code=BCDF-GHJK',
+          ),
+          p.stderr,
+        )
+        assert.ok(p.stderr.includes('BCDF-GHJK'), p.stderr)
+        assert.ok(!p.stderr.includes('secret-device-code'), p.stderr)
+        const token = new Shell(`${apollo} config ${profile} accessToken`)
+        assert.strictEqual(token.stdout.trim(), 'device-login-token')
+      } finally {
+        authServer.kill()
+        fs.unlinkSync(serverScript)
+      }
+    },
+  )
+
   void globalThis.itName('Apollo status', () => {
     let p = new Shell(`${apollo} status ${P}`)
     assert.strictEqual(
       p.stdout.trim(),
-      'testAdmin: Logged in',
+      'testAdmin: Logged in as root',
       `Expected status to be logged in, got "${p.stdout.trim()}"`,
     )
 
@@ -271,6 +367,52 @@ server.listen(0, () => {
     )
 
     new Shell(`${apollo} login ${P} -f`)
+  })
+
+  void globalThis.itName('Apollo status with unusual tokens', () => {
+    const profile = '--profile statusTest'
+    const cases: [string, string][] = [
+      ['not-a-jwt', 'statusTest: Logged in'],
+      [makeToken({ email: 'root_user' }), 'statusTest: Logged in'],
+      [
+        makeToken({ email: 'a@example.com' }),
+        'statusTest: Logged in as a@example.com',
+      ],
+      [
+        makeToken({ username: 'John Smith', email: 'jsmith@example.com' }),
+        'statusTest: Logged in as John Smith <jsmith@example.com>',
+      ],
+      [
+        makeToken({ username: 'root', email: 'root_user' }),
+        'statusTest: Logged in as root',
+      ],
+      [makeToken({ username: 42 }), 'statusTest: Logged in'],
+      [makeToken({ username: '   ' }), 'statusTest: Logged in'],
+      [makeToken({ username: '  alice \n' }), 'statusTest: Logged in as alice'],
+      [
+        makeToken({ username: '\u001B[2Kmallory\r' }),
+        'statusTest: Logged in as [2Kmallory',
+      ],
+      [
+        makeToken({ username: 'alice', exp: 1 }),
+        'statusTest: Logged in as alice (token expired)',
+      ],
+      // 2100-01-01
+      [
+        makeToken({ username: 'alice', exp: 4_102_444_800 }),
+        'statusTest: Logged in as alice',
+      ],
+      [makeToken({ exp: 1 }), 'statusTest: Logged in (token expired)'],
+    ]
+    for (const [token, expected] of cases) {
+      new Shell(`${apollo} config ${profile} accessToken '${token}'`)
+      const p = new Shell(`${apollo} status ${profile}`)
+      assert.strictEqual(
+        p.stdout,
+        expected,
+        `Unexpected status for token "${token}"`,
+      )
+    }
   })
 
   void globalThis.itName('Feature get', () => {
@@ -341,6 +483,88 @@ server.listen(0, () => {
       p.stderr.includes('returned 0 assemblies'),
       `Expected "returned 0 assemblies" error:\n${p.stderr}`,
     )
+  })
+
+  void globalThis.itName('Feature get includes checks when requested', () => {
+    new Shell(
+      `${apollo} assembly add-from-gff ${P} test_data/tiny.fasta.gff3 -a vv1 -f`,
+    )
+    let p = new Shell(`${apollo} feature get ${P} -a vv1`)
+    const features = JSON.parse(p.stdout) as AnnotationFeatureSnapshot[]
+    p = new Shell(`${apollo} feature check ${P} -a vv1`)
+    const checks = JSON.parse(p.stdout) as CheckResultSnapshot[]
+    assert.ok(checks.length > 0, 'Expected failing checks in the test assembly')
+
+    p = new Shell(`${apollo} feature get ${P} -a vv1 --include-checks`)
+    const [includedFeatures, includedChecks] = JSON.parse(p.stdout) as [
+      AnnotationFeatureSnapshot[],
+      CheckResultSnapshot[],
+    ]
+    assert.deepStrictEqual(includedFeatures, features)
+    const summarizeChecks = (results: CheckResultSnapshot[]) =>
+      results
+        .map((check) =>
+          JSON.stringify([
+            check.name,
+            check.cause,
+            check.message,
+            check.refSeq,
+            check.start,
+            check.end,
+            check.ids,
+          ]),
+        )
+        .sort()
+    assert.deepStrictEqual(
+      summarizeChecks(includedChecks),
+      summarizeChecks(checks),
+    )
+
+    // The checks for every returned feature are included, even ones outside
+    // the requested window
+    p = new Shell(`${apollo} feature get ${P} -a vv1 -r ctgC -s 120 -e 121`)
+    const regionalFeatures = JSON.parse(p.stdout) as AnnotationFeatureSnapshot[]
+    p = new Shell(
+      `${apollo} feature get ${P} -a vv1 -r ctgC -s 120 -e 121 --include-checks`,
+    )
+    const [includedRegionalFeatures, includedRegionalChecks] = JSON.parse(
+      p.stdout,
+    ) as [AnnotationFeatureSnapshot[], CheckResultSnapshot[]]
+    assert.deepStrictEqual(includedRegionalFeatures, regionalFeatures)
+    const regionalIds = new Set<string>()
+    const collectIds = (feature: AnnotationFeatureSnapshot) => {
+      regionalIds.add(feature._id)
+      for (const child of Object.values(feature.children ?? {})) {
+        collectIds(child)
+      }
+    }
+    for (const feature of regionalFeatures) {
+      collectIds(feature)
+    }
+    const expectedRegionalChecks = checks.filter((check) =>
+      check.ids?.some(
+        (id) => id !== undefined && regionalIds.has(id.toString()),
+      ),
+    )
+    assert.ok(
+      expectedRegionalChecks.some((check) => check.start > 121),
+      'Expected a check outside ctgC:120..121 on a feature inside it',
+    )
+    assert.deepStrictEqual(
+      includedRegionalChecks.map((check) => check._id),
+      expectedRegionalChecks.map((check) => check._id),
+    )
+
+    p = new Shell(
+      `${apollo} feature get ${P} -a vv1 -r FOOBAR --include-checks`,
+    )
+    assert.deepStrictEqual(JSON.parse(p.stdout), [[], []])
+
+    new Shell(
+      `${apollo} assembly add-from-fasta ${P} test_data/tiny.fasta -a empty -e -f`,
+    )
+    p = new Shell(`${apollo} feature get ${P} -a empty --include-checks`)
+    assert.deepStrictEqual(JSON.parse(p.stdout), [[], []])
   })
 
   void globalThis.itName('Assembly get', () => {
@@ -2331,6 +2555,36 @@ EOF`,
     )
   })
 
+  void globalThis.itName('Add user', async () => {
+    const email = `new.user.${Date.now()}@example.com`
+    try {
+      let p = new Shell(
+        `${apollo} user add ${P} -e ${email.toUpperCase()} -r readOnly`,
+      )
+      const added = JSON.parse(p.stdout)
+      assert.strictEqual(added.email, email)
+      assert.strictEqual(added.role, 'readOnly')
+      assert.strictEqual(added.username, undefined)
+
+      p = new Shell(`${apollo} user get ${P} -r readOnly`)
+      const out = JSON.parse(p.stdout) as { email: string }[]
+      assert.ok(out.some((user) => user.email === email))
+
+      p = new Shell(`${apollo} user add ${P} -e ${email}`, false)
+      assert.strictEqual(p.returncode, 1)
+      assert.ok(p.stderr.includes('already exists'))
+
+      p = new Shell(`${apollo} user add ${P} -e not-an-email`, false)
+      assert.strictEqual(p.returncode, 1)
+      assert.ok(p.stderr.includes('not a valid email address'))
+    } finally {
+      await client
+        .db('apolloTestCliDb')
+        .collection('users')
+        .deleteOne({ email })
+    }
+  })
+
   void globalThis.itName('Apollo profile env', () => {
     const p = new Shell(
       `export APOLLO_PROFILE=testAdmin2
@@ -2342,7 +2596,7 @@ EOF`,
           ${apollo} user get`,
     )
     assert.ok(
-      p.stdout.includes('testAdmin2: Logged in'),
+      p.stdout.includes('testAdmin2: Logged in as root'),
       `Expected APOLLO_PROFILE profile to be logged in:\n${p.stdout}`,
     )
     assert.ok(
@@ -2635,6 +2889,17 @@ EOF`,
     assert.ok(
       p.stderr.includes('unless option -e/--editable is set'),
       `Expected "-e/--editable" error:\n${p.stderr}`,
+    )
+
+    p = new Shell(
+      `${apollo} assembly add-from-fasta ${P} test_data/tiny.fasta.gz --fai missing.fai`,
+      false,
+    )
+    assert.ok(p.returncode != 0, 'Expected adding fasta without a FAI to fail')
+    assert.ok(
+      p.stderr.includes('unless option -e/--editable is set') &&
+        p.stderr.includes('missing.fai'),
+      `Expected the editable hint and the missing FAI path:\n${p.stderr}`,
     )
 
     // Setting --gzi & --fai

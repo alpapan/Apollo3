@@ -26,9 +26,9 @@ import {
 import { ApolloConf, ConfigError } from './ApolloConf.js'
 import { envUnlessBlank } from './env.js'
 import {
+  createApiURL,
   createFetchErrorMessage,
   filterJsonList,
-  localhostToAddress,
 } from './utils.js'
 
 interface AssemblyResponse {
@@ -108,7 +108,7 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
 
   private async getURL(endpoint: string) {
     const { address } = await this.getAccess()
-    return new URL(endpoint, localhostToAddress(address))
+    return createApiURL(address, endpoint)
   }
 
   private async getHeaders(options?: RequestInit, json = false) {
@@ -167,7 +167,10 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
       method: 'POST',
     }
     const response = await this.fetch(endpoint, optionsWithAuth, { json: true })
-    return response.json()
+    // Some endpoints (e.g. POST /changes for non-assembly-specific changes)
+    // respond with an empty body
+    const text = await response.text()
+    return text ? (JSON.parse(text) as unknown) : undefined
   }
 
   public async get(
