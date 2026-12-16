@@ -155,6 +155,6 @@ describe('AuthenticationService purge of a Curatorium user', () => {
   it('is refused by the exchange', async () => {
     await expect(
       service.exchangeCuratoriumToken(signInnerJwt(buildPurgeClaims())),
-    ).rejects.toThrow('Unknown role: undefined')
+    ).rejects.toThrow('Invalid exchange token')
   })
 })

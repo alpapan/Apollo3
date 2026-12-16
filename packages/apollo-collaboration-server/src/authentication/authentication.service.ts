@@ -83,6 +83,10 @@ interface InnerJwtPayload {
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value !== ''
+}
+
 export interface AuthHandlerRedirect {
   url: string
 }
@@ -492,6 +496,19 @@ export class AuthenticationService {
         clockTolerance: CLOCK_TOLERANCE_SECONDS,
       })
     } catch {
+      throw new UnauthorizedException('Invalid exchange token')
+    }
+
+    // A signature proves who signed the token, not that it carries the claims
+    // the exchange depends on: without exp it never expires, without jti it
+    // escapes the replay record, and without email it names no user.
+    const claims: Partial<Record<keyof InnerJwtPayload, unknown>> = payload
+    if (
+      !isNonEmptyString(claims.email) ||
+      !isNonEmptyString(claims.username) ||
+      !isNonEmptyString(claims.jti) ||
+      typeof claims.exp !== 'number'
+    ) {
       throw new UnauthorizedException('Invalid exchange token')
     }
 

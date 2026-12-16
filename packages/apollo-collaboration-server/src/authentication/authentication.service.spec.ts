@@ -234,6 +234,33 @@ describe('AuthenticationService', () => {
     })
   })
 
+  it.each([
+    ['email', undefined],
+    ['email', ''],
+    ['username', undefined],
+    ['username', ''],
+    ['jti', undefined],
+    ['jti', ''],
+    ['exp', undefined],
+  ])(
+    'exchangeCuratoriumToken_rejectsSignedTokenWith %s=%p',
+    async (claim, value) => {
+      const claims: Record<string, unknown> = {
+        ...buildInnerClaims(),
+        [claim]: value,
+      }
+      const innerJwt = signInnerJwt(
+        Object.fromEntries(
+          Object.entries(claims).filter(([, v]) => v !== undefined),
+        ),
+      )
+      await expect(service.exchangeCuratoriumToken(innerJwt)).rejects.toThrow(
+        'Invalid exchange token',
+      )
+      expect(userModel.docs).toHaveLength(0)
+    },
+  )
+
   it('exchangeCuratoriumToken_ignoresInitialAdminAndApprovedUsersGates', async () => {
     ;({ service, userModel } = makeAuthenticationService({
       INITIAL_ADMIN_EMAIL: 'first-admin@example.org',
