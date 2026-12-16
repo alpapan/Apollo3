@@ -49,6 +49,7 @@
     "./scripts/*.ts",
     "./packages/apollo-collaboration-server/scripts/*.ts",
     "./.husky/*.cjs",
+    "./.husky/*.mjs",
   ],
   "exclude": ["./.pnp.cjs"],
 }
