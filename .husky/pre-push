@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# Refuses any push that would create, update, force-update or delete the branch
+# main on any remote. Git feeds this hook one line per ref being pushed:
+# <local ref> <local object> <remote ref> <remote object>.
+while read -r _ _ remote_ref _; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: pushes to main are blocked in this repository." >&2
+    echo "Curatorium's Apollo work goes to the curatorium branch." >&2
+    exit 1
+  fi
+done
