@@ -3,7 +3,7 @@ name = "curatorium-apollo"
 version = "0.0.1"
 description = "Apollo3 collaboration server (Curatorium fork) - pixi tasks for lint/test/build"
 channels = ["conda-forge"]
-platforms = ["linux-64"]
+platforms = ["linux-64", "osx-arm64"]
 
 # Node is pinned to the 24.22 line as a conda dependency below so the apollo toolchain is
 # deterministic. Node 24.15 changed CJS-loaded-via-ESM-translator behaviour, which broke
