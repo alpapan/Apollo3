@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -87,18 +87,23 @@ function serviceReading(file: string) {
 }
 
 describe('AuthenticationService.rootLogin with ROOT_USER_PASSWORD_FILE', () => {
-  const dirs: string[] = []
+  const files: string[] = []
 
   afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-      rmSync(dir, { recursive: true, force: true })
+    for (const file of files.splice(0)) {
+      rmSync(file, { force: true })
     }
   })
 
+  // A file directly in tmpdir, never a directory around it: tmpdir may be on
+  // NFS, where removing a just-written file leaves a hidden .nfs entry that
+  // makes removing its directory fail with ENOTEMPTY.
   function passwordFile(text: string) {
-    const dir = mkdtempSync(path.join(tmpdir(), 'apollo-root-password-'))
-    dirs.push(dir)
-    const file = path.join(dir, 'password')
+    const file = path.join(
+      tmpdir(),
+      `apollo-root-password-${crypto.randomUUID()}`,
+    )
+    files.push(file)
     writeFileSync(file, text)
     return file
   }
@@ -128,13 +133,13 @@ describe('AuthenticationService.rootLogin with ROOT_USER_PASSWORD_FILE', () => {
   )
 
   it('halts at construction when the file cannot be read', () => {
-    const missing = path.join(path.dirname(passwordFile('')), 'missing')
+    const missing = `${passwordFile('')}.missing`
 
     expect(() => serviceReading(missing)).toThrow('ENOENT')
   })
 
   it('does not read the file when the root user is not allowed', () => {
-    const missing = path.join(path.dirname(passwordFile('')), 'missing')
+    const missing = `${passwordFile('')}.missing`
 
     expect(() =>
       makeAuthenticationService({ ROOT_USER_PASSWORD_FILE: missing }),
