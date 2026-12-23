@@ -224,8 +224,10 @@ To add multiple features, features with more details, or features with children,
     refSeqDocument: RefSeqDocument,
     ids: string[],
   ): AnnotationFeatureSnapshot {
+    const feature = details as BaseFeatureJSON
+    assertChildrenOnRefSeq(feature.children, refSeqDocument)
     const snapshot = this.makeFeatureSnapshot(
-      { ...(details as BaseFeatureJSON), refSeq: refSeqDocument._id },
+      { ...feature, refSeq: refSeqDocument._id },
       ids,
     )
     assertWithinRefSeq(snapshot, refSeqDocument.length)
@@ -243,7 +245,7 @@ To add multiple features, features with more details, or features with children,
       childrenDetails = {}
       const { refSeq } = rest
       for (const child of children) {
-        const childDetails = this.makeFeatureSnapshot({ refSeq, ...child }, ids)
+        const childDetails = this.makeFeatureSnapshot({ ...child, refSeq }, ids)
         childrenDetails[childDetails._id] = childDetails
       }
     }
@@ -340,6 +342,29 @@ To add multiple features, features with more details, or features with children,
   async submitChange(change: SerializedAddFeatureChange) {
     const result = await this.post('changes', JSON.stringify(change))
     this.log(JSON.stringify(result))
+  }
+}
+
+/**
+ * A child lies on its parent's reference sequence, so it may name no other. It
+ * may name that one by ID, name or alias.
+ */
+function assertChildrenOnRefSeq(
+  children: BaseFeatureJSON[] | undefined,
+  refSeqDocument: RefSeqDocument,
+) {
+  const { _id, name, aliases = [] } = refSeqDocument
+  for (const child of children ?? []) {
+    const { refSeq } = child
+    if (
+      refSeq !== undefined &&
+      ![_id, name, ...aliases].includes(refSeq as string)
+    ) {
+      throw new Error(
+        `A child feature names reference sequence ${JSON.stringify(refSeq)}, but its parent is on "${name}"`,
+      )
+    }
+    assertChildrenOnRefSeq(child.children, refSeqDocument)
   }
 }
 

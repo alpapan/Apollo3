@@ -333,7 +333,24 @@ const BEFORE = /before the start of the reference sequence/
 const ELSEWHERE = /is not in assembly/
 const gene = { assembly: 'second', refSeq: 'ctgB', type: 'gene' }
 
+/** A gene on ctgB whose grandchild names the given sequence */
+function nested(refSeq: string) {
+  const exon = { refSeq, min: 1, max: 9, type: 'exon' }
+  const mrna = { min: 1, max: 9, type: 'mRNA', children: [exon] }
+  return JSON.stringify({ ...gene, min: 1, max: 9, children: [mrna] })
+}
+
 const REFUSED = [
+  {
+    name: 'a child naming another sequence',
+    args: [nested('ctgA')],
+    says: /child feature names reference sequence/,
+  },
+  {
+    name: 'a child naming another sequence by ID',
+    args: [nested(REFSEQS[1]._id)],
+    says: /child feature names reference sequence/,
+  },
   {
     name: 'flags ending past the sequence',
     args: [
@@ -418,6 +435,19 @@ const REFUSED = [
   },
 ]
 
+void describe('feature add with a child naming its parent sequence', () => {
+  for (const named of ['ctgB', 'chrB', REFSEQS[2]._id]) {
+    void test(`stores the ID when named ${named}`, TIMEOUT, async () => {
+      const change = await add(JSON.parse(nested(named)))
+
+      assert.deepEqual(
+        rows(change.addedFeature).map((row) => (row as unknown[])[3]),
+        Array.from({ length: 3 }, () => REFSEQS[2]._id),
+      )
+    })
+  }
+})
+
 void describe('feature add refuses', () => {
   for (const { name, args, says } of REFUSED) {
     void test(name, TIMEOUT, async () => {
@@ -430,7 +460,7 @@ void describe('feature add refuses', () => {
   }
 
   void test('covers every refusal', () => {
-    assert.equal(REFUSED.length, 7)
+    assert.equal(REFUSED.length, 9)
   })
 })
 
