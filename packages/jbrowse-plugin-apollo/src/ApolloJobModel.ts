@@ -100,7 +100,9 @@ export const ApolloJobModel = types
     done(job: JobsEntry) {
       const session = getSession(self)
       if (isSessionModelWithWidgets(session)) {
-        session.showWidget(self.jobStatusWidget)
+        // No showWidget: a job can finish long after it started, and the drawer
+        // stays on whatever has been opened in the meantime. The jobs list
+        // shows the finished job when it is looked at.
         // this.setProgressPct(100)
         self.jobStatusWidget.removeJob(job.name)
         self.jobStatusWidget.addFinishedJob({
