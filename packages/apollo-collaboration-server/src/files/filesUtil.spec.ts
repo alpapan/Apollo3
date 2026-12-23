@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -38,8 +45,10 @@ describe('writeFileAndCalculateHash', () => {
     uploadFolder = await mkdtemp(path.join(tmpdir(), 'apollo-files-util-'))
   })
 
+  // On NFS, a just-read or just-written file can leave a short-lived ".nfs*"
+  // entry when unlinked, so the removal retries.
   afterEach(async () => {
-    await rm(uploadFolder, { recursive: true, force: true })
+    await rm(uploadFolder, { recursive: true, force: true, maxRetries: 10 })
   })
 
   it('stores the gzipped upload under its md5 and leaves no temporary directory', async () => {

@@ -41,9 +41,17 @@ export interface FileRequest extends Omit<Request, 'file'> {
 // Removes the per-upload temporary directory and anything left in it. A
 // failure here is logged, never thrown, so it cannot replace the upload error
 // that triggered the cleanup.
+// The removal retries: on NFS, unlinking a file just after it is closed can
+// leave a short-lived ".nfs*" entry, so removing the directory fails with
+// ENOTEMPTY until the filesystem drops that entry.
 async function removeUploadTmpDir(tmpDir: string, logger: Logger) {
   try {
-    await rm(tmpDir, { recursive: true, force: true })
+    await rm(tmpDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 50,
+    })
   } catch (error) {
     logger.warn(
       `Could not remove temporary upload directory "${tmpDir}": ${String(error)}`,
