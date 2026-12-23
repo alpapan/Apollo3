@@ -93,8 +93,8 @@ async function loadOntology(
   // The app only uses a cached ontology if its stored prefixes match the app's
   // own (see isDatabaseCurrent). The prefixes in so.json.gz were lost when it
   // was dumped to JSON (a Map serializes as {}), so use the app's defaults.
-  // Otherwise the app reloads the ontology in the background, and when that
-  // finishes it opens the Jobs list drawer at an unpredictable time.
+  // Otherwise the app reloads the ontology in the background, which opens the
+  // Jobs list drawer at an unpredictable time.
   // @ts-expect-error could use more typing
   // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
   ontologyData.meta[0].storeOptions.prefixes = new Map(
