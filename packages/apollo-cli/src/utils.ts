@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { stdin } from 'node:process'
 
+import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
 import type { Response } from 'undici'
 
 export interface UserCredentials {
@@ -96,4 +97,27 @@ export async function idReader(
     ids = [...new Set(ids)]
   }
   return ids
+}
+
+/**
+ * Throws unless the feature and all its descendants lie on a reference sequence
+ * of the given length. Coordinates are interbase.
+ */
+export function assertWithinRefSeq(
+  feature: AnnotationFeatureSnapshot,
+  length: number,
+) {
+  if (feature.min < 0) {
+    throw new Error(
+      `Feature of type "${feature.type}" cannot start before the start of the reference sequence`,
+    )
+  }
+  if (feature.max > length) {
+    throw new Error(
+      `Feature of type "${feature.type}" would extend beyond the bounds of the reference sequence (it would end at ${feature.max}, but the reference sequence ends at ${length})`,
+    )
+  }
+  for (const child of Object.values(feature.children ?? {})) {
+    assertWithinRefSeq(child, length)
+  }
 }
