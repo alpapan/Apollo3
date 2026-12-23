@@ -61,6 +61,22 @@ export const FeatureSchema = SchemaFactory.createForClass(Feature)
 
 FeatureSchema.add({ children: { type: Map, of: FeatureSchema } })
 
+function assertChildrenShareRefSeq(feature: Feature) {
+  for (const child of feature.children?.values() ?? []) {
+    if (String(child.refSeq) !== String(feature.refSeq)) {
+      throw new Error(
+        `Feature "${String(child._id)}" is on a different reference sequence from its parent "${String(feature._id)}"`,
+      )
+    }
+    assertChildrenShareRefSeq(child)
+  }
+}
+
+// Runs on every save and create, whichever change writes the feature
+FeatureSchema.pre('validate', function () {
+  assertChildrenShareRefSeq(this)
+})
+
 FeatureSchema.index({ refSeq: 1, min: 1 })
 FeatureSchema.index({ refSeq: 1, max: 1 })
 FeatureSchema.index({ '$**': 'text' })

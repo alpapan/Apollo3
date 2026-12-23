@@ -43,6 +43,8 @@ const placeholderEnv: Record<string, string> = {
   FILE_UPLOAD_FOLDER: '/tmp',
   JWT_SECRET: 'openapi',
   SESSION_SECRET: 'openapi',
+  // The environment schema asks for at least 32 characters
+  CURATORIUM_EXCHANGE_SECRET: 'openapi-placeholder-exchange-secret',
 }
 
 // Environment variables that could change the output, or that conflict with
