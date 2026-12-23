@@ -449,6 +449,18 @@ export function extendSession(
           ) {
             return superTrackActions?.(conf)
           }
+          // The server accepts a JBrowse config from an admin only
+          const adminAccounts = (
+            getRoot<ApolloRootModel>(self)
+              .internetAccounts as ApolloInternetAccountModel[]
+          ).filter(
+            (account) =>
+              account.type === 'ApolloInternetAccount' &&
+              account.role === 'admin',
+          )
+          if (adminAccounts.length === 0) {
+            return superTrackActions?.(conf)
+          }
           const trackId = readConfObject(conf, 'trackId') as string
           const sessionTrackIdentifier = '-sessionTrack'
           const isSessionTrack = trackId.endsWith(sessionTrackIdentifier)
@@ -458,8 +470,7 @@ export function extendSession(
                 {
                   label: 'Save track to Apollo',
                   onClick: async () => {
-                    const { internetAccounts, jbrowse } =
-                      getRoot<ApolloRootModel>(self)
+                    const { jbrowse } = getRoot<ApolloRootModel>(self)
                     const currentConfig = getSnapshot<JBrowseConfig>(jbrowse)
                     let filteredConfig: JBrowseConfig | undefined
                     filteredConfig = filterJBrowseConfig(currentConfig)
@@ -475,10 +486,7 @@ export function extendSession(
                       ...trackConfigSnapshot,
                       trackId: newTrackId,
                     }
-                    for (const internetAccount of internetAccounts as ApolloInternetAccountModel[]) {
-                      if (internetAccount.type !== 'ApolloInternetAccount') {
-                        continue
-                      }
+                    for (const internetAccount of adminAccounts) {
                       const change = new ImportJBrowseConfigChange({
                         typeName: 'ImportJBrowseConfigChange',
                         oldJBrowseConfig: filteredConfig,
@@ -511,8 +519,7 @@ export function extendSession(
                 {
                   label: 'Remove track from Apollo',
                   onClick: async () => {
-                    const { internetAccounts, jbrowse } =
-                      getRoot<ApolloRootModel>(self)
+                    const { jbrowse } = getRoot<ApolloRootModel>(self)
                     const currentConfig = getSnapshot<JBrowseConfig>(jbrowse)
                     let filteredConfig: JBrowseConfig | undefined
                     filteredConfig = filterJBrowseConfig(currentConfig)
@@ -522,10 +529,7 @@ export function extendSession(
                     const filteredTracks = filteredConfig?.tracks?.filter(
                       (t) => t.trackId !== trackId,
                     )
-                    for (const internetAccount of internetAccounts as ApolloInternetAccountModel[]) {
-                      if (internetAccount.type !== 'ApolloInternetAccount') {
-                        continue
-                      }
+                    for (const internetAccount of adminAccounts) {
                       const change = new ImportJBrowseConfigChange({
                         typeName: 'ImportJBrowseConfigChange',
                         oldJBrowseConfig: filteredConfig,

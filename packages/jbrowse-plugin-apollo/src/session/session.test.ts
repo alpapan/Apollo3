@@ -236,3 +236,28 @@ it('always posts when broadcasting explicitly', () => {
   session.broadcastLocations()
   expect(postToServerA).toHaveBeenLastCalledWith([])
 })
+
+// Only admin may submit ImportJBrowseConfigChange to the server
+it.each([
+  ['admin', 'savedTrack-sessionTrack', ['Save track to Apollo']],
+  ['admin', 'savedTrack', ['Remove track from Apollo']],
+  ['user', 'savedTrack-sessionTrack', []],
+  ['user', 'savedTrack', []],
+  ['readOnly', 'savedTrack', []],
+  [undefined, 'savedTrack', []],
+])('offers a %s of track %s the items %j', (role, trackId, labels) => {
+  const accounts = (
+    root as unknown as { internetAccounts: { role?: string }[] }
+  ).internetAccounts
+  for (const account of accounts) {
+    account.role = role
+  }
+  const conf = ConfigurationSchema('TestTrack', {
+    trackId: { type: 'string', defaultValue: trackId },
+  }).create()
+  const actions = session as unknown as {
+    getTrackActions(conf: unknown): { label: string }[] | undefined
+  }
+  const offered = actions.getTrackActions(conf) ?? []
+  expect(offered.map((item) => item.label)).toEqual(labels)
+})
