@@ -4,6 +4,7 @@ export function getRequiredRoleForChange(changeName: string) {
   if (
     [
       'AddAssemblyFromFileChange',
+      'AddAssemblyFromExternalChange',
       'AddAssemblyAndFeaturesFromFileChange',
       'AddFeaturesFromFileChange',
       'AddRefSeqAliasesChange',
