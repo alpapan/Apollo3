@@ -40,8 +40,8 @@ install = "bash -c 'cd \"$PIXI_PROJECT_ROOT\" && node \"$PIXI_PROJECT_ROOT/.yarn
 # plus jbrowse.service.spec.ts (the Apollo col-server getPlugins() coverage
 # this fork added), plus the upload and plugin temp-directory cleanup specs
 # (files/filesUtil.spec.ts, files/FileStorageEngine.spec.ts,
-# plugins/plugins.module.spec.ts), plus the change-type role specs
-# (utils/validation/). `test-all` runs the full
+# plugins/plugins.module.spec.ts), plus the change-type role and feature
+# refSeq specs (utils/validation/). `test-all` runs the full
 # apollo-collaboration-server suite, which is what upstream Apollo CI runs
 # (`yarn run test:ci` in that package).
 #
