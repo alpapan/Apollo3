@@ -35,16 +35,21 @@ LABEL org.opencontainers.image.base.digest="sha256:2f6533894e81c654764273b03a065
 LABEL org.opencontainers.image.source=https://github.com/alpapan/Apollo3
 LABEL org.opencontainers.image.description="Curatorium-extended Apollo collaboration server (bundles the JBrowse Apollo plugin UMD and serves it from /plugin)"
 WORKDIR /app
-COPY --from=setup /app .
-COPY --from=build /app/packages/apollo-collaboration-server/dist /app/packages/apollo-collaboration-server/dist
-COPY --from=build /app/packages/apollo-common/dist /app/packages/apollo-common/dist
-COPY --from=build /app/packages/apollo-mst/dist /app/packages/apollo-mst/dist
-COPY --from=build /app/packages/apollo-schemas/dist /app/packages/apollo-schemas/dist
-COPY --from=build /app/packages/apollo-shared/dist /app/packages/apollo-shared/dist
+# The deployment declares the id this runs as, so nothing here may be laid out around a
+# particular one: the application tree belongs to group 0 and the group has the owner's
+# access. Each step sets both on the files it writes, because a later chgrp or chmod over
+# the tree would store every file a second time. Durable state belongs on the claim, which
+# the kubelet chowns to fsGroup.
+COPY --from=setup --chown=0:0 --chmod=g=u /app .
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/apollo-collaboration-server/dist /app/packages/apollo-collaboration-server/dist
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/apollo-common/dist /app/packages/apollo-common/dist
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/apollo-mst/dist /app/packages/apollo-mst/dist
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/apollo-schemas/dist /app/packages/apollo-schemas/dist
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/apollo-shared/dist /app/packages/apollo-shared/dist
 # Curatorium extension: bundle the built plugin UMD so main.ts can serve
 # it via express.static at /plugin/*. Same version pinning as the server
 # image - both are produced from the same monorepo commit.
-COPY --from=build /app/packages/jbrowse-plugin-apollo/dist/jbrowse-plugin-apollo.umd.production.min.js /app/plugin/jbrowse-plugin-apollo.umd.production.min.js
+COPY --from=build --chown=0:0 --chmod=g=u /app/packages/jbrowse-plugin-apollo/dist/jbrowse-plugin-apollo.umd.production.min.js /app/plugin/jbrowse-plugin-apollo.umd.production.min.js
 # Apollo install convention (per packages/website/docs/03-multi-user/02-installation/
 # 02-examples/01-docker-compose.md, the sequence_ontology.json download): the Sequence
 # Ontology JSON is fetched at image build time and served alongside the plugin UMD.
@@ -54,22 +59,23 @@ COPY --from=build /app/packages/jbrowse-plugin-apollo/dist/jbrowse-plugin-apollo
 # /apollo. Pin to the same SHA the plugin's hardcoded fallback uses
 # (the Sequence Ontology `uri` in jbrowse-plugin-apollo/src/session/session.ts) so
 # install matches fallback.
-ADD --chmod=644 https://github.com/The-Sequence-Ontology/SO-Ontologies/raw/01c33c6d9b6c8dca12e7d3e37b49ee113093c2fa/Ontology_Files/so.json /app/plugin/sequence_ontology.json
-RUN yarn workspaces focus --production @apollo-annotation/collaboration-server
-
-# The deployment declares the id this runs as, so nothing here may be laid out around a
-# particular one. Group-owning the application tree to 0 and copying the user bits to the
-# group bits is what lets an arbitrary uid read and write it: a Kubernetes container
-# always carries gid 0 as a supplementary group. Durable state belongs on the claim, which
-# the kubelet chowns to fsGroup; this covers the container layer the process still writes
-# because its root filesystem is not read-only.
-RUN chgrp -R 0 /app && chmod -R g=u /app
+ADD --chmod=664 https://github.com/The-Sequence-Ontology/SO-Ontologies/raw/01c33c6d9b6c8dca12e7d3e37b49ee113093c2fa/Ontology_Files/so.json /app/plugin/sequence_ontology.json
+# The production install fills the package cache the server loads from (.yarn/cache) and a
+# second one in root's home folder, which the clean command removes. The find gives the
+# group the owner's access on the files this step wrote, told from the copied ones by
+# their change time, and on every directory: COPY creates its destination directories with
+# mode 0755, and a directory stores no file content.
+RUN touch .focus-start && \
+    yarn workspaces focus --production @apollo-annotation/collaboration-server && \
+    yarn cache clean --mirror && \
+    find /app \( -type d -o -type f -cnewer .focus-start \) -exec chmod g=u {} + && \
+    rm .focus-start
 
 # The base image's passwd names uid 1000 and nothing else, so an arbitrary declared uid
 # has no entry to derive HOME from and it degrades to /. Yarn resolves its cache and
 # global folder from HOME, and this container's root filesystem is not read-only, so the
-# failure lands at run time rather than at admission. Stating it points HOME at the tree
-# the line above just made group-writable.
+# failure lands at run time rather than at admission. Stating it points HOME at the
+# application tree, where the group has the owner's access.
 ENV HOME=/app
 
 # A numeric non-root default for running this image outside Kubernetes. The pod's own
