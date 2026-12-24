@@ -3,11 +3,11 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-condition */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 import { AddFeaturesFromFileChange } from '@apollo-annotation/shared'
 import type { Assembly } from '@jbrowse/core/assemblyManager/assembly'
 import { getConf } from '@jbrowse/core/configuration'
+import type { AbstractSessionModel } from '@jbrowse/core/util'
 import {
   Button,
   Checkbox,
@@ -29,7 +29,7 @@ import type {
 } from '../BackendDrivers'
 import type { ChangeManager } from '../ChangeManager'
 import type { ApolloSessionModel } from '../session'
-import { createFetchErrorMessage } from '../util'
+import { createFetchErrorMessage, uploadJobFile } from '../util'
 
 import { Dialog } from './Dialog'
 
@@ -202,23 +202,21 @@ export function ImportFeatures({
 
     if (apolloFetchFile) {
       const { signal } = controller
-      const response = await apolloFetchFile(uri, {
-        method: 'POST',
-        body: formData,
+      const uploadedId = await uploadJobFile({
+        jobsManager,
+        notify: (message, level) => {
+          ;(session as unknown as AbstractSessionModel).notify(message, level)
+        },
+        jobName: job.name,
+        errorPrefix: 'Error when inserting new features (while uploading file)',
         signal,
+        upload: () =>
+          apolloFetchFile(uri, { method: 'POST', body: formData, signal }),
       })
-      if (!response.ok) {
-        const newErrorMessage = await createFetchErrorMessage(
-          response,
-          'Error when inserting new features (while uploading file)',
-        )
-        jobsManager.abortJob(job.name, newErrorMessage)
-        setErrorMessage(newErrorMessage)
+      if (uploadedId === undefined) {
         return
       }
-      const result = await response.json()
-      // fileChecksum = result.checksum
-      fileId = result._id
+      fileId = uploadedId
     }
 
     // Add features

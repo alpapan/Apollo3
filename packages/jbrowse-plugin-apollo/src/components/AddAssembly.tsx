@@ -1,7 +1,5 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 import {
   AddAssemblyAndFeaturesFromFileChange,
@@ -47,7 +45,7 @@ import type { ApolloInternetAccountModel } from '../ApolloInternetAccount/model'
 import type { ChangeManager } from '../ChangeManager'
 import type { ApolloSessionModel } from '../session'
 import type { ApolloRootModel } from '../types'
-import { createFetchErrorMessage } from '../util'
+import { uploadJobFile } from '../util'
 
 import { Dialog } from './Dialog'
 
@@ -168,7 +166,10 @@ export function AddAssembly({
     }
   }
 
-  async function uploadFile(file: File, fileType: FileType): Promise<string> {
+  async function uploadFile(
+    file: File,
+    fileType: FileType,
+  ): Promise<string | undefined> {
     const { jobsManager } = session
     const controller = new AbortController()
 
@@ -214,25 +215,19 @@ export function AddAssembly({
     jobsManager.update(job.name, `Uploading ${file.name}, this may take awhile`)
     const { signal } = controller
 
-    const response = await apolloFetchFile(uri, {
-      method: 'POST',
-      body: formData,
+    const fileId = await uploadJobFile({
+      jobsManager,
+      notify,
+      jobName: job.name,
+      errorPrefix: 'Error when inserting new assembly (while uploading file)',
       signal,
+      upload: () =>
+        apolloFetchFile(uri, { method: 'POST', body: formData, signal }),
     })
-    if (!response.ok) {
-      const newErrorMessage = await createFetchErrorMessage(
-        response,
-        'Error when inserting new assembly (while uploading file)',
-      )
-      jobsManager.abortJob(job.name, newErrorMessage)
-      setErrorMessage(newErrorMessage)
-      return ''
+    if (fileId !== undefined) {
+      jobsManager.done(job)
     }
-    const result = await response.json()
-    const fileId = result._id as string
-    jobsManager.done(job)
     return fileId
-    throw new Error('Failed to fetch')
   }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -267,6 +262,9 @@ export function AddAssembly({
       }
       if (fileType === FileType.GFF3 && importFeatures) {
         const faId = await uploadFile(fastaFile, FileType.GFF3)
+        if (faId === undefined) {
+          return
+        }
         change = new AddAssemblyAndFeaturesFromFileChange({
           typeName: 'AddAssemblyAndFeaturesFromFileChange',
           assembly: new ObjectID().toHexString(),
@@ -276,6 +274,9 @@ export function AddAssembly({
         })
       } else if (fileType === FileType.GFF3) {
         const faId = await uploadFile(fastaFile, FileType.GFF3)
+        if (faId === undefined) {
+          return
+        }
         change = new AddAssemblyFromFileChange({
           typeName: 'AddAssemblyFromFileChange',
           assembly: new ObjectID().toHexString(),
@@ -286,6 +287,9 @@ export function AddAssembly({
         })
       } else if (sequenceIsEditable) {
         const faId = await uploadFile(fastaFile, FileType.FASTA)
+        if (faId === undefined) {
+          return
+        }
         change = new AddAssemblyFromFileChange({
           typeName: 'AddAssemblyFromFileChange',
           assembly: new ObjectID().toHexString(),
@@ -299,8 +303,17 @@ export function AddAssembly({
           throw new Error('Missing fasta index files')
         }
         const faId = await uploadFile(fastaFile, FileType.BGZIP_FASTA)
+        if (faId === undefined) {
+          return
+        }
         const faiId = await uploadFile(fastaIndexFile, FileType.FAI)
+        if (faiId === undefined) {
+          return
+        }
         const gziId = await uploadFile(fastaGziIndexFile, FileType.GZI)
+        if (gziId === undefined) {
+          return
+        }
 
         change = new AddAssemblyFromFileChange({
           typeName: 'AddAssemblyFromFileChange',

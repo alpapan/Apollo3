@@ -62,7 +62,9 @@ export const ApolloJobModel = types
     abortJob(jobName: string, msg?: string) {
       const session = getSession(self)
       if (isSessionModelWithWidgets(session)) {
-        session.showWidget(self.jobStatusWidget)
+        // No showWidget: a job can fail long after it started, and the drawer
+        // stays on whatever has been opened in the meantime. The notification
+        // reports the abort and the jobs list holds the reason.
         self.jobStatusWidget.updateJobStatusMessage(
           jobName,
           msg ?? 'Aborted unexpectedly',
