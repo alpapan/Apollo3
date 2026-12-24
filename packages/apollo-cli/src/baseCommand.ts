@@ -39,6 +39,31 @@ interface AssemblyResponse {
 
 export class CheckError extends Error {}
 
+/**
+ * The assembly with this name or ID, else the one with this alias. An alias two
+ * assemblies share names neither.
+ */
+function findAssembly(
+  assemblies: AssemblyResponse[],
+  nameOrId: string,
+): AssemblyResponse | undefined {
+  const exact = assemblies.find(
+    ({ _id, name }) => name === nameOrId || _id === nameOrId,
+  )
+  if (exact) {
+    return exact
+  }
+  const [match, ...others] = assemblies.filter(({ aliases }) =>
+    aliases?.includes(nameOrId),
+  )
+  if (others.length > 0) {
+    throw new Error(
+      `Assembly alias "${nameOrId}" is used by more than one assembly`,
+    )
+  }
+  return match
+}
+
 export type Flags<T extends typeof Command> = Interfaces.InferredFlags<
   (typeof BaseCommand)['baseFlags'] & T['flags']
 >
@@ -197,27 +222,17 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
     return super.finally(_)
   }
 
-  async assemblyNameToIdDict(): Promise<Record<string, string | undefined>> {
-    const ja = (await this.get('assemblies')) as object[]
-    const nameToId: Record<string, string> = {}
-    for (const x of ja) {
-      nameToId[x['name' as keyof typeof x]] = x['_id' as keyof typeof x]
-    }
-    return nameToId
-  }
-
   async convertAssemblyNameToId(
     namesOrIds: string[],
     verbose = true,
     removeDuplicates = true,
   ): Promise<string[]> {
-    const nameToId = await this.assemblyNameToIdDict()
+    const assemblies = (await this.get('assemblies')) as AssemblyResponse[]
     let ids = []
     for (const x of namesOrIds) {
-      if (nameToId[x] !== undefined) {
-        ids.push(nameToId[x])
-      } else if (Object.values(nameToId).includes(x)) {
-        ids.push(x)
+      const assembly = findAssembly(assemblies, x)
+      if (assembly) {
+        ids.push(assembly._id)
       } else if (verbose) {
         stderr.write(`Warning: Omitting unknown assembly: "${x}"\n`)
       }
@@ -235,13 +250,9 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
       ) as Promise<AssemblyResponse>
     }
     const assemblies = (await this.get('assemblies')) as AssemblyResponse[]
-    for (const assembly of assemblies) {
-      if (
-        assembly.name === assemblyNameOrId ||
-        assembly.aliases?.includes(assemblyNameOrId)
-      ) {
-        return assembly
-      }
+    const assembly = findAssembly(assemblies, assemblyNameOrId)
+    if (assembly) {
+      return assembly
     }
     throw new Error(`Could not find assembly: "${assemblyNameOrId}"`)
   }
@@ -270,10 +281,12 @@ export abstract class BaseCommand<T extends typeof Command> extends Command {
       const aid = x['assembly' as keyof typeof x]
       const rid = x['_id' as keyof typeof x]
       const rname = x['name' as keyof typeof x]
+      const aliases = x['aliases' as keyof typeof x] as string[] | undefined
       if (
+        refseqNameOrId === undefined ||
         refseqNameOrId === rid ||
         refseqNameOrId === rname ||
-        refseqNameOrId === undefined
+        aliases?.includes(refseqNameOrId)
       ) {
         if (inAssemblyNameOrId === '' || assemblyId.includes(aid)) {
           refseqIds.push(rid)

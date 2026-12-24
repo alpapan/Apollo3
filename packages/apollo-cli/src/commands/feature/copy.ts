@@ -4,6 +4,7 @@ import { Flags } from '@oclif/core'
 import { ObjectId } from 'bson'
 
 import { BaseCommand } from '../../baseCommand.js'
+import { assertWithinRefSeq } from '../../utils.js'
 
 export default class Copy extends BaseCommand<typeof Copy> {
   static summary = 'Copy a feature to another location'
@@ -24,7 +25,7 @@ the database or by name and assembly or by identifier.'
     'feature-id': Flags.string({
       char: 'i',
       default: '-',
-      description: 'Feature ID to copy to; use - to read it from stdin',
+      description: 'Feature ID to copy; use - to read it from stdin',
     }),
     refseq: Flags.string({
       char: 'r',
@@ -58,37 +59,73 @@ the database or by name and assembly or by identifier.'
       this.error('No reference sequence found')
     }
     const [refseq] = refseqIds
-    const assembly = await this.getAssemblyFromRefseq(refseq)
+    const { assembly, length } = (await this.get(`refSeqs/${refseq}`)) as {
+      assembly: string
+      length: number
+    }
 
-    const newId = new ObjectId().toHexString()
-    await this.copyFeature(feature, refseq, flags.start, assembly, newId)
+    await this.copyFeature(feature, refseq, flags.start, assembly, length)
   }
 
   private async copyFeature(
     feature: AnnotationFeatureSnapshot,
     refseq: string,
-    min: number,
+    start: number,
     assembly: string,
-    newId: string,
+    refseqLength: number,
   ): Promise<void> {
-    const featureLen = feature.max - feature.min
+    const allIds: string[] = []
+    const addedFeature = moveFeature(
+      feature,
+      refseq,
+      start - 1 - feature.min,
+      allIds,
+    )
+    assertWithinRefSeq(addedFeature, refseqLength)
+    // The source's parent does not contain the copy
+    const attributes = { ...addedFeature.attributes }
+    delete attributes.Parent
 
     const change: SerializedAddFeatureChange = {
       typeName: 'AddFeatureChange',
-      changedIds: [newId],
+      changedIds: [addedFeature._id],
       assembly,
-      addedFeature: {
-        _id: newId,
-        refSeq: refseq,
-        min: min - 1,
-        max: min + featureLen - 1,
-        type: feature.type,
-        attributes: feature.attributes,
-        strand: feature.strand,
-      },
+      addedFeature: { ...addedFeature, attributes },
       copyFeature: true,
-      allIds: [newId],
+      allIds,
     }
     await this.post('changes', JSON.stringify(change))
+  }
+}
+
+/**
+ * Copy of a feature and its descendants on another reference sequence, shifted
+ * by offset. Every copy gets a new ID, which is appended to ids.
+ */
+function moveFeature(
+  feature: AnnotationFeatureSnapshot,
+  refSeq: string,
+  offset: number,
+  ids: string[],
+): AnnotationFeatureSnapshot {
+  const _id = new ObjectId().toHexString()
+  ids.push(_id)
+  let children: Record<string, AnnotationFeatureSnapshot> | undefined
+  if (feature.children) {
+    children = {}
+    for (const child of Object.values(feature.children)) {
+      const copy = moveFeature(child, refSeq, offset, ids)
+      children[copy._id] = copy
+    }
+  }
+  return {
+    _id,
+    refSeq,
+    type: feature.type,
+    min: feature.min + offset,
+    max: feature.max + offset,
+    strand: feature.strand,
+    attributes: feature.attributes,
+    children,
   }
 }

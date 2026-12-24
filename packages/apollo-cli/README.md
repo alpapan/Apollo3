@@ -16,7 +16,7 @@ $ npm install -g @apollo-annotation/cli
 $ apollo COMMAND
 running command...
 $ apollo (--version)
-@apollo-annotation/cli/1.3.1 linux-x64 node-v26.12.1
+@apollo-annotation/cli/1.3.1 linux-x64 node-v24.14.1
 $ apollo --help [COMMAND]
 USAGE
   $ apollo COMMAND
@@ -440,19 +440,19 @@ EXAMPLES
 
   Add a single feature from inline JSON
 
-    $ apollo feature add \
-      '{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<featureType>"}'
+    $ apollo feature add "$(echo '{"assembly":"<assemblyNameOrId>",' '"refSeq":"<refSeqNameOrId>",' \
+      '"min":1,"max":100,' '"type":"<featureType>"}')"
 
-  Add mutilple features from stdin JSON
+  Add multiple features from stdin JSON
 
-    echo '[{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<featureType>"},{" \
-      assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":101,"max":200,"type":"<featureType>"}]' | \
-      apollo feature add
+    echo '[{"assembly":"<assemblyNameOrId>",' '"refSeq":"<refSeqNameOrId>",' '"min":1,"max":100,' \
+      '"type":"<featureType>"},' '{"assembly":"<assemblyNameOrId>",' '"refSeq":"<refSeqNameOrId>",' \
+      '"min":101,"max":200,' '"type":"<featureType>"}]' | apollo feature add
 
-  Add a feature with children from inline JSON
+  Add a feature with children from stdin JSON
 
-    $ apollo feature add '{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<fe \
-      atureType>","children":[{"min":1,"max":50,"type":"<featureType>"}]}'
+    echo '{"assembly":"<assemblyNameOrId>",' '"refSeq":"<refSeqNameOrId>",' '"min":1,"max":100,' \
+      '"type":"<featureType>",' '"children":[{"min":1,"max":50,' '"type":"<featureType>"}]}' | apollo feature add
 ```
 
 _See code:
@@ -537,7 +537,7 @@ USAGE
 
 FLAGS
   -a, --assembly=<value>     Name or ID of target assembly. Not required if refseq is unique in the database
-  -i, --feature-id=<value>   [default: -] Feature ID to copy to; use - to read it from stdin
+  -i, --feature-id=<value>   [default: -] Feature ID to copy; use - to read it from stdin
   -r, --refseq=<value>       (required) Name or ID of target reference sequence
   -s, --start=<value>        (required) Start position in target reference sequence
       --config-file=<value>  Use this config file (mostly for testing)

@@ -5,7 +5,7 @@ import type {
 import { Flags } from '@oclif/core'
 
 import { BaseCommand } from '../../baseCommand.js'
-import { idReader } from '../../utils.js'
+import { assertWithinRefSeq, idReader } from '../../utils.js'
 
 export default class Get extends BaseCommand<typeof Get> {
   static summary = 'Edit feature start and/or end coordinates'
@@ -73,7 +73,20 @@ To get the identifier of the feature to edit consider using `apollo feature get`
 
     const featureJson = await this.getFeatureById(featureId)
 
-    const assembly = await this.getAssemblyFromRefseq(featureJson.refSeq)
+    const { assembly, length } = (await this.get(
+      `refSeqs/${featureJson.refSeq}`,
+    )) as { assembly: string; length: number }
+
+    const newCoords = [flags.start, flags.end].filter((c) => c !== undefined)
+    assertWithinRefSeq(
+      {
+        ...featureJson,
+        min: Math.min(...newCoords),
+        max: Math.max(...newCoords),
+        children: undefined,
+      },
+      length,
+    )
 
     const currentEnd = featureJson.max
     let edit = ['Start', 'End']

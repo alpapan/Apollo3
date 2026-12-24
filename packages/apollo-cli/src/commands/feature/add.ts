@@ -9,6 +9,7 @@ import { Args, Flags } from '@oclif/core'
 import { ObjectId } from 'bson'
 
 import { BaseCommand } from '../../baseCommand.js'
+import { assertWithinRefSeq } from '../../utils.js'
 
 interface BaseFeatureJSON {
   min: number
@@ -21,6 +22,14 @@ interface BaseFeatureJSON {
 interface FeatureJSON extends BaseFeatureJSON {
   assembly?: string
   refSeq: string
+}
+
+interface RefSeqDocument {
+  _id: string
+  name: string
+  assembly: string
+  length: number
+  aliases?: string[]
 }
 
 export default class Add extends BaseCommand<typeof Add> {
@@ -39,17 +48,17 @@ To add multiple features, features with more details, or features with children,
     {
       description: 'Add a single feature from inline JSON',
       command:
-        '<%= config.bin %> <%= command.id %> \'{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<featureType>"}\'',
+        '<%= config.bin %> <%= command.id %> "$(echo \'{"assembly":"<assemblyNameOrId>",\' \'"refSeq":"<refSeqNameOrId>",\' \'"min":1,"max":100,\' \'"type":"<featureType>"}\')"',
     },
     {
-      description: 'Add mutilple features from stdin JSON',
+      description: 'Add multiple features from stdin JSON',
       command:
-        'echo \'[{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<featureType>"},{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":101,"max":200,"type":"<featureType>"}]\' | <%= config.bin %> <%= command.id %>',
+        'echo \'[{"assembly":"<assemblyNameOrId>",\' \'"refSeq":"<refSeqNameOrId>",\' \'"min":1,"max":100,\' \'"type":"<featureType>"},\' \'{"assembly":"<assemblyNameOrId>",\' \'"refSeq":"<refSeqNameOrId>",\' \'"min":101,"max":200,\' \'"type":"<featureType>"}]\' | <%= config.bin %> <%= command.id %>',
     },
     {
-      description: 'Add a feature with children from inline JSON',
+      description: 'Add a feature with children from stdin JSON',
       command:
-        '<%= config.bin %> <%= command.id %> \'{"assembly":"<assemblyNameOrId>","refseq":"<refSeqNameOrId>","min":1,"max":100,"type":"<featureType>","children":[{"min":1,"max":50,"type":"<featureType>"}]}\'',
+        'echo \'{"assembly":"<assemblyNameOrId>",\' \'"refSeq":"<refSeqNameOrId>",\' \'"min":1,"max":100,\' \'"type":"<featureType>",\' \'"children":[{"min":1,"max":50,\' \'"type":"<featureType>"}]}\' | <%= config.bin %> <%= command.id %>',
     },
   ]
 
@@ -162,20 +171,17 @@ To add multiple features, features with more details, or features with children,
           'Cannot add features to multiple assemblies at the same time',
         )
       }
-      const [assemblyId] = await this.getAssemblyAndRefSeqIds(refSeq, assembly)
+      const [assemblyId] = await this.getAssemblyAndRefSeq(refSeq, assembly)
       const changedIds: string[] = []
       const changes = await Promise.all(
         featureJSON.map(
           async (singleFeatureJSON): Promise<AddFeatureChangeDetails> => {
-            const { children, assembly, refSeq, ...rest } = singleFeatureJSON
-            const refSeqDocument = await this.getRefSeq(refSeq)
+            const { assembly, refSeq, ...rest } = singleFeatureJSON
+            const refSeqDocument = await this.getRefSeq(refSeq, assemblyId)
             return {
-              addedFeature: this.makeFeatureSnapshot(
-                {
-                  assembly: assemblyId,
-                  refSeq: refSeqDocument._id,
-                  ...rest,
-                },
+              addedFeature: this.makeCheckedSnapshot(
+                { assembly: assemblyId, ...rest },
+                refSeqDocument,
                 changedIds,
               ),
             }
@@ -191,18 +197,15 @@ To add multiple features, features with more details, or features with children,
       return this.submitChange(change)
     }
     const { assembly, refSeq, ...rest } = featureJSON
-    const [assemblyId, refSeqId] = await this.getAssemblyAndRefSeqIds(
+    const [assemblyId, refSeqDocument] = await this.getAssemblyAndRefSeq(
       refSeq,
       assembly,
     )
     const changedIds: string[] = []
     const details = {
-      addedFeature: this.makeFeatureSnapshot(
-        {
-          assembly: assemblyId,
-          refSeq: refSeqId,
-          ...rest,
-        },
+      addedFeature: this.makeCheckedSnapshot(
+        { assembly: assemblyId, ...rest },
+        refSeqDocument,
         changedIds,
       ),
     }
@@ -213,6 +216,22 @@ To add multiple features, features with more details, or features with children,
       ...details,
     }
     return this.submitChange(change)
+  }
+
+  /** A snapshot on the reference sequence, refused if it does not fit on it */
+  makeCheckedSnapshot(
+    details: Omit<FeatureJSON, 'refSeq'>,
+    refSeqDocument: RefSeqDocument,
+    ids: string[],
+  ): AnnotationFeatureSnapshot {
+    const feature = details as BaseFeatureJSON
+    assertChildrenOnRefSeq(feature.children, refSeqDocument)
+    const snapshot = this.makeFeatureSnapshot(
+      { ...feature, refSeq: refSeqDocument._id },
+      ids,
+    )
+    assertWithinRefSeq(snapshot, refSeqDocument.length)
+    return snapshot
   }
 
   makeFeatureSnapshot(
@@ -226,7 +245,7 @@ To add multiple features, features with more details, or features with children,
       childrenDetails = {}
       const { refSeq } = rest
       for (const child of children) {
-        const childDetails = this.makeFeatureSnapshot({ refSeq, ...child }, ids)
+        const childDetails = this.makeFeatureSnapshot({ ...child, refSeq }, ids)
         childrenDetails[childDetails._id] = childDetails
       }
     }
@@ -246,14 +265,15 @@ To add multiple features, features with more details, or features with children,
     type: string,
     assemblyNameOrId?: string,
   ) {
-    const [assemblyId, refSeqId] = await this.getAssemblyAndRefSeqIds(
+    const [assemblyId, refSeqDocument] = await this.getAssemblyAndRefSeq(
       refSeqNameOrId,
       assemblyNameOrId,
     )
     const changedIds: string[] = []
     const details = {
-      addedFeature: this.makeFeatureSnapshot(
-        { refSeq: refSeqId, min: min - 1, max, type },
+      addedFeature: this.makeCheckedSnapshot(
+        { min: min - 1, max, type },
+        refSeqDocument,
         changedIds,
       ),
     }
@@ -266,65 +286,48 @@ To add multiple features, features with more details, or features with children,
     return this.submitChange(change)
   }
 
-  async getAssemblyAndRefSeqIds(
+  async getAssemblyAndRefSeq(
     refSeqNameOrId: string,
     assemblyNameOrId?: string,
-  ): Promise<[string, string]> {
-    const refSeqIsObjectId = ObjectId.isValid(refSeqNameOrId)
-    const assemblyIsObjectId = assemblyNameOrId
-      ? ObjectId.isValid(assemblyNameOrId)
-      : false
-    if (assemblyNameOrId && assemblyIsObjectId && refSeqIsObjectId) {
-      return [assemblyNameOrId, refSeqNameOrId]
-    }
-    if (refSeqIsObjectId) {
-      if (assemblyNameOrId) {
-        this.warn('Ignoring provided --assembly because it is not an ID')
+  ): Promise<[string, RefSeqDocument]> {
+    let assemblyId: string | undefined
+    if (assemblyNameOrId) {
+      if (ObjectId.isValid(assemblyNameOrId)) {
+        assemblyId = assemblyNameOrId
+      } else {
+        const assemblyDocument = await this.getAssembly(assemblyNameOrId)
+        assemblyId = assemblyDocument._id
       }
-      const refSeqDocument = await this.getRefSeq(refSeqNameOrId)
-      return [refSeqDocument.assembly, refSeqNameOrId]
-    }
-    if (!assemblyNameOrId) {
+    } else if (!ObjectId.isValid(refSeqNameOrId)) {
       this.error(
         `If provided refSeq (${refSeqNameOrId}) is not an ID, assembly must also be provided`,
       )
     }
-    const assemblyDocument = await this.getAssembly(assemblyNameOrId)
-    const refSeqDocument = await this.getRefSeq(
-      refSeqNameOrId,
-      assemblyDocument._id,
-    )
-    return [assemblyDocument._id, refSeqDocument._id]
+    const refSeqDocument = await this.getRefSeq(refSeqNameOrId, assemblyId)
+    return [assemblyId ?? refSeqDocument.assembly, refSeqDocument]
   }
 
   async getRefSeq(
     refSeqNameOrId: string,
     assemblyId?: string,
-  ): Promise<{
-    _id: string
-    name: string
-    assembly: string
-    aliases?: string[]
-  }> {
+  ): Promise<RefSeqDocument> {
     if (ObjectId.isValid(refSeqNameOrId)) {
-      return (await this.get(`refSeqs/${refSeqNameOrId}`)) as {
-        _id: string
-        name: string
-        assembly: string
-        aliases?: string[]
+      const refSeq = (await this.get(
+        `refSeqs/${refSeqNameOrId}`,
+      )) as RefSeqDocument
+      if (assemblyId && refSeq.assembly !== assemblyId) {
+        throw new Error(
+          `Reference sequence "${refSeqNameOrId}" is not in assembly "${assemblyId}"`,
+        )
       }
+      return refSeq
     }
     let endpoint = 'refSeqs'
     if (assemblyId) {
       const searchParams = new URLSearchParams({ assembly: assemblyId })
       endpoint = `${endpoint}?${searchParams.toString()}`
     }
-    const refSeqs = (await this.get(endpoint)) as {
-      _id: string
-      name: string
-      assembly: string
-      aliases?: string[]
-    }[]
+    const refSeqs = (await this.get(endpoint)) as RefSeqDocument[]
     for (const refSeq of refSeqs) {
       if (
         refSeq.name === refSeqNameOrId ||
@@ -339,6 +342,29 @@ To add multiple features, features with more details, or features with children,
   async submitChange(change: SerializedAddFeatureChange) {
     const result = await this.post('changes', JSON.stringify(change))
     this.log(JSON.stringify(result))
+  }
+}
+
+/**
+ * A child lies on its parent's reference sequence, so it may name no other. It
+ * may name that one by ID, name or alias.
+ */
+function assertChildrenOnRefSeq(
+  children: BaseFeatureJSON[] | undefined,
+  refSeqDocument: RefSeqDocument,
+) {
+  const { _id, name, aliases = [] } = refSeqDocument
+  for (const child of children ?? []) {
+    const { refSeq } = child
+    if (
+      refSeq !== undefined &&
+      ![_id, name, ...aliases].includes(refSeq as string)
+    ) {
+      throw new Error(
+        `A child feature names reference sequence ${JSON.stringify(refSeq)}, but its parent is on "${name}"`,
+      )
+    }
+    assertChildrenOnRefSeq(child.children, refSeqDocument)
   }
 }
 
