@@ -116,6 +116,24 @@ can copy that file yourself.
 
 The server doesn't watch these files, so restart it after editing them.
 
+## TLS settings the server needs
+
+In this fork the collaboration server speaks TLS only and refuses a caller that
+presents no client certificate. It doesn't start until all of these are set, for
+example in `.development.local.env`:
+
+- `SSL_CERTFILE` and `SSL_KEYFILE`: paths of the server's certificate and key
+- `SSL_CA_CERTS`: path of the certificate authority that signs client
+  certificates
+- `TLS_CLIENT_AUTH=required`: no other value is accepted
+- `POD_IP=127.0.0.1`: the second address to listen on; outside a pod, use the
+  loopback address
+
+Every `http://localhost:3999` address in this document then needs `https`, and
+the browser or client needs a certificate that authority signed. The Cypress and
+CLI test start scripts call the server over plain HTTP with no certificate, so
+they can't reach it.
+
 ## Optional: Google, Microsoft, or other OIDC login for local development
 
 You don't need this for most development: the guest user and root user (see

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import fs from 'node:fs'
+import type { Server } from 'node:https'
 
 import { changeRegistry, checkRegistry } from '@apollo-annotation/common'
 import {
@@ -23,6 +23,11 @@ import { GlobalExceptionsFilter } from './global-exceptions.filter.js'
 import { ApolloLogger } from './utils/apollo-logger.service.js'
 import { resolveSessionSecret } from './utils/envValidation.js'
 import { LoggingInterceptor } from './utils/logging.interceptor.js'
+import {
+  LOOPBACK,
+  listenOnPodAddress,
+  readTlsListenerSettings,
+} from './utils/tlsListener.js'
 import { AuthorizationValidation } from './utils/validation/AuthorizationValidation.js'
 
 const MongoDBStore = connectMongoDBSession(session)
@@ -49,6 +54,7 @@ async function bootstrap() {
   }
 
   const sessionSecret = resolveSessionSecret(process.env)
+  const { httpsOptions, podIp } = readTlsListenerSettings(process.env)
 
   for (const [changeName, change] of Object.entries(changes)) {
     changeRegistry.registerChange(changeName, change)
@@ -69,7 +75,11 @@ async function bootstrap() {
   const logLevels = LOG_LEVELS.split(',') as LogLevel[]
   const logger = new ApolloLogger('Apollo', { logLevels })
 
-  const app = await NestFactory.create(AppModule, { logger, cors })
+  const app = await NestFactory.create(AppModule, {
+    logger,
+    cors,
+    httpsOptions,
+  })
 
   // When collecting coverage, exit cleanly on signals so V8 writes the coverage
   // data. The default signal handlers kill the process before it's written.
@@ -111,9 +121,12 @@ async function bootstrap() {
     }),
   )
 
-  const server = await app.listen(PORT)
+  const server: Server = await app.listen(PORT, LOOPBACK)
   server.headersTimeout = 24 * 60 * 60 * 1000 // one day
   server.requestTimeout = 24 * 60 * 60 * 1000 // one day
+  if (podIp !== LOOPBACK) {
+    await listenOnPodAddress(server, podIp, Number(PORT))
+  }
 
   logger.log(`Application is running on: ${await app.getUrl()}, CORS = ${cors}`)
 }

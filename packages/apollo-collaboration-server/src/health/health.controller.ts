@@ -6,6 +6,8 @@ import { HealthCheck, HealthCheckService } from '@nestjs/terminus'
 import { Role } from '../utils/role/role.enum.js'
 import { Validations } from '../utils/validation/validatation.decorator.js'
 
+import { MongoHealthIndicator } from './mongo.health.js'
+
 // Read at runtime rather than imported so the build doesn't need to copy
 // package.json into dist. This file sits at src/health/ or dist/health/, so
 // package.json is two levels up either way.
@@ -15,14 +17,17 @@ const { version } = JSON.parse(
 
 @Controller('health')
 export class HealthController {
-  constructor(private health: HealthCheckService) {}
+  constructor(
+    private health: HealthCheckService,
+    private mongo: MongoHealthIndicator,
+  ) {}
 
-  /** Check that the server is running */
+  /** Check that the server is running and its database answers */
   @Validations(Role.None)
   @Get()
   @HealthCheck()
   check() {
-    return this.health.check([])
+    return this.health.check([() => this.mongo.check()])
   }
 
   /** Get the server's version, so clients can confirm they match it */
