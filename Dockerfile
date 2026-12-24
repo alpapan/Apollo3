@@ -75,7 +75,8 @@ RUN touch .focus-start && \
 # has no entry to derive HOME from and it degrades to /. Yarn resolves its cache and
 # global folder from HOME, and this container's root filesystem is not read-only, so the
 # failure lands at run time rather than at admission. Stating it points HOME at the
-# application tree, where the group has the owner's access.
+# application tree. Only an id in group 0 gets the owner's access there; the deployed pod's
+# id is not in group 0 and reads the tree through the permissions for everybody.
 ENV HOME=/app
 
 # A numeric non-root default for running this image outside Kubernetes. The pod's own
