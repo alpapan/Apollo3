@@ -14,6 +14,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 
+import { removeTempDir } from '../packages/apollo-collaboration-server/src/utils/removeTempDir.test-support.ts'
+
 const HOOK = new URL('pre-push', import.meta.url)
 
 const GIT_ENV = {
@@ -102,7 +104,7 @@ function withScratch(run) {
     mustGit(work, ['update-ref', 'refs/heads/unrelated', orphan])
     run({ work, origin, other })
   } finally {
-    fs.rmSync(root, { recursive: true, force: true })
+    removeTempDir(root)
   }
 }
 

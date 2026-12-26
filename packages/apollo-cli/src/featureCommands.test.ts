@@ -22,6 +22,7 @@ import Delete from './commands/assembly/delete.js'
 import Add from './commands/feature/add.js'
 import Copy from './commands/feature/copy.js'
 import EditCoords from './commands/feature/edit-coords.js'
+import { removeTempDir } from './test/removeTempDir.js'
 
 const PACKAGE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -160,12 +161,7 @@ after(() => {
   process.exitCode = exitCode
   server.closeAllConnections()
   server.close()
-  fs.rmSync(dir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 100,
-  })
+  removeTempDir(dir)
 })
 
 beforeEach(() => {

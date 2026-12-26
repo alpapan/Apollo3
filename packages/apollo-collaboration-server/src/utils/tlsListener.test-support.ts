@@ -8,6 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { removeTempDir } from './removeTempDir.test-support.js'
+
 export interface CertificateFiles {
   cert: string
   key: string
@@ -53,7 +55,7 @@ export class TestCertificates {
   }
 
   remove() {
-    fs.rmSync(this.directory, { recursive: true, force: true })
+    removeTempDir(this.directory)
   }
 
   private create(name: string, extra: string[]): CertificateFiles {
