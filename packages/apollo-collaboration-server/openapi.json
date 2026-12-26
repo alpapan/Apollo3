@@ -1957,7 +1957,7 @@
             }
           }
         },
-        "summary": "Check that the server is running",
+        "summary": "Check that the server is running and its database answers",
         "tags": [
           "Health"
         ],
