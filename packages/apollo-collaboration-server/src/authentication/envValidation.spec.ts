@@ -4,7 +4,7 @@
  * other value is used as written.
  */
 
-import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -13,6 +13,7 @@ import {
   resolveSessionSecret,
   validationSchema,
 } from '../utils/envValidation.js'
+import { removeTempDir } from '../utils/removeTempDir.test-support.js'
 
 const PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
 
@@ -128,38 +129,12 @@ describe('removeBlankSettings', () => {
   })
 })
 
-/**
- * On an NFS temporary directory, listing a directory before unlinking a file
- * just written leaves a .nfs silly-rename entry for a few milliseconds, and
- * removing the directory meanwhile fails with ENOTEMPTY (or EBUSY when the
- * entry is unlinked). The file is unlinked by name, and the directory is
- * removed once NFS has released any entry left.
- */
-function removeDirectoryOfOneFile(dir: string, name: string) {
-  rmSync(path.join(dir, name), { force: true })
-  const deadline = Date.now() + 5000
-  for (;;) {
-    try {
-      rmdirSync(dir)
-      return
-    } catch (error) {
-      if (
-        (error as NodeJS.ErrnoException).code !== 'ENOTEMPTY' ||
-        Date.now() > deadline
-      ) {
-        throw error
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
-    }
-  }
-}
-
 describe('resolveSessionSecret', () => {
   const dirs: string[] = []
 
   afterEach(() => {
     for (const dir of dirs.splice(0)) {
-      removeDirectoryOfOneFile(dir, 'secret')
+      removeTempDir(dir)
     }
   })
 

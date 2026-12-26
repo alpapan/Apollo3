@@ -1,8 +1,13 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, writeFile } from 'node:fs/promises'
 import { type Server, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+
+import {
+  REMOVAL_HOOK_TIMEOUT_MS,
+  removeTempDirAsync,
+} from '../utils/removeTempDir.test-support.js'
 
 import { APOLLO_PLUGINS } from './plugins.constants.js'
 import { PluginsModule } from './plugins.module.js'
@@ -89,9 +94,9 @@ describe('PluginsModule.fetchPlugins', () => {
         process.env.PLUGIN_URLS_FILE = original
       }
       if (dir) {
-        await rm(dir, { recursive: true, force: true })
+        await removeTempDirAsync(dir)
       }
-    })
+    }, REMOVAL_HOOK_TIMEOUT_MS)
 
     async function pluginsListedIn(text: string) {
       dir = await mkdtemp(path.join(tmpdir(), 'apollo-plugin-list-'))

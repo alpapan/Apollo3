@@ -27,6 +27,8 @@ import Login from '../commands/login.js'
 import Logout from '../commands/logout.js'
 import Status from '../commands/status.js'
 
+import { removeTempDir } from './removeTempDir.js'
+
 const PACKAGE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -53,31 +55,9 @@ beforeEach(() => {
   configFile = path.join(dir, 'config.yml')
 })
 
-// On an NFS temporary directory, listing a directory before unlinking a file
-// just written leaves a .nfs silly-rename entry for a few milliseconds, and
-// removing the directory meanwhile fails with ENOTEMPTY (or EBUSY when the
-// entry is unlinked). The configuration file is unlinked by name, and the
-// directory is removed once NFS has released any entry left.
-function removeConfigDirectory() {
-  fs.rmSync(configFile, { force: true })
-  const deadline = Date.now() + 5000
-  for (;;) {
-    try {
-      fs.rmdirSync(dir)
-      return
-    } catch (error) {
-      if (
-        (error as NodeJS.ErrnoException).code !== 'ENOTEMPTY' ||
-        Date.now() > deadline
-      ) {
-        throw error
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
-    }
-  }
-}
-
-afterEach(removeConfigDirectory)
+afterEach(() => {
+  removeTempDir(dir)
+})
 
 void describe('APOLLO_DISABLE_CONFIG_CREATE', () => {
   const original = process.env.APOLLO_DISABLE_CONFIG_CREATE

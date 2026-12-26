@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { removeTempDir } from '../utils/removeTempDir.test-support.js'
+
 import { repositoryFiles, runGit } from './repository-files.test-support.js'
 
 function write(root: string, relative: string, text = '') {
@@ -29,7 +31,7 @@ describe('repositoryFiles', () => {
         '.gitignore',
       ])
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      removeTempDir(root)
     }
   })
 })

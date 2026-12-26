@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -31,6 +31,10 @@ import { CountersService } from '../counters/counters.service.js'
 import { FilesService } from '../files/files.service.js'
 import { MessagesGateway } from '../messages/messages.gateway.js'
 import { PluginsService } from '../plugins/plugins.service.js'
+import {
+  REMOVAL_HOOK_TIMEOUT_MS,
+  removeTempDirAsync,
+} from '../utils/removeTempDir.test-support.js'
 
 import { ChangeHandlersService } from './changeHandlers.service.js'
 import { ChangesService } from './changes.service.js'
@@ -169,8 +173,8 @@ describe('ChangesService.create with AddFeaturesFromFileChange deleteExistingFea
     } else {
       process.env.FILE_UPLOAD_FOLDER = previousUploadFolder
     }
-    await rm(uploadFolder, { recursive: true, force: true })
-  })
+    await removeTempDirAsync(uploadFolder)
+  }, REMOVAL_HOOK_TIMEOUT_MS)
 
   it('keeps the existing features when post-validation rejects the change', async () => {
     const { service, events, deleteFilters } = await setup(uploadFolder)

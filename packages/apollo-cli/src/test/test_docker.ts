@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { after, before, describe } from 'node:test'
 
+import { removeTempDir } from './removeTempDir.js'
 import { Shell } from './utils.js'
 
 const hostTmpDir = path.resolve('tmpTestDocker')
@@ -13,7 +14,7 @@ const configFile = '/root/.config/apollo-cli/config.yml'
 void describe('Test Docker', () => {
   before(() => {
     if (fs.existsSync(hostTmpDir) && fs.lstatSync(hostTmpDir).isDirectory()) {
-      fs.rmSync(hostTmpDir, { recursive: true })
+      removeTempDir(hostTmpDir)
     }
     fs.mkdirSync(hostTmpDir)
     fs.writeFileSync(path.join(hostTmpDir, 'config.yml'), '')
@@ -30,7 +31,7 @@ void describe('Test Docker', () => {
   })
 
   after(() => {
-    fs.rmSync(hostTmpDir, { recursive: true })
+    removeTempDir(hostTmpDir)
   })
 
   void globalThis.itName('Print help', () => {

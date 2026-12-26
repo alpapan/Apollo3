@@ -3,7 +3,6 @@ import {
   mkdtemp,
   readFile,
   readdir,
-  rm,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,6 +11,11 @@ import { Readable } from 'node:stream'
 import { gunzipSync } from 'node:zlib'
 
 import { Logger } from '@nestjs/common'
+
+import {
+  REMOVAL_HOOK_TIMEOUT_MS,
+  removeTempDirAsync,
+} from '../utils/removeTempDir.test-support.js'
 
 import { writeFileAndCalculateHash } from './filesUtil.js'
 
@@ -45,11 +49,9 @@ describe('writeFileAndCalculateHash', () => {
     uploadFolder = await mkdtemp(path.join(tmpdir(), 'apollo-files-util-'))
   })
 
-  // On NFS, a just-read or just-written file can leave a short-lived ".nfs*"
-  // entry when unlinked, so the removal retries.
   afterEach(async () => {
-    await rm(uploadFolder, { recursive: true, force: true, maxRetries: 10 })
-  })
+    await removeTempDirAsync(uploadFolder)
+  }, REMOVAL_HOOK_TIMEOUT_MS)
 
   it('stores the gzipped upload under its md5 and leaves no temporary directory', async () => {
     const checksum = await writeFileAndCalculateHash(
