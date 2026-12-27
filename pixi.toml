@@ -22,8 +22,16 @@ nodejs = ">=24.22,<24.23"
 
 [tasks]
 # `pixi run -m apps/apollo/pixi.toml lint`
-# Runs Apollo monorepo eslint (root package.json's `lint` script: yarn eslint).
-lint = "bash -c 'cd \"$PIXI_PROJECT_ROOT\" && node \"$PIXI_PROJECT_ROOT/.yarn/releases/yarn-4.18.1.cjs\" lint'"
+# The checks of the Lint job in .github/workflows/push.yml, in that job's order:
+# the immutable install, the apollo-shared build (the type-aware lint rules read
+# its dist/), eslint, then the type check of the config files and scripts. The
+# first failure ends the run. A check added to that job is added here too.
+# Nothing left by an earlier run is reused, as on a fresh checkout: the shared
+# packages build from empty dist/ folders, because tsc keeps the outputs of
+# removed sources, and the type check takes --force, because tsc -b can skip a
+# project its .tsbuildinfo calls up to date. So a test running in this checkout
+# at the same time can find dist/ missing.
+lint = "bash -c 'cd \"$PIXI_PROJECT_ROOT\" && pixi run -m \"$PIXI_PROJECT_ROOT/pixi.toml\" install && rm -rf packages/apollo-{common,mst,schemas,shared}/dist && pixi run -m \"$PIXI_PROJECT_ROOT/pixi.toml\" build-shared && node \"$PIXI_PROJECT_ROOT/.yarn/releases/yarn-4.18.1.cjs\" lint && node \"$PIXI_PROJECT_ROOT/.yarn/releases/yarn-4.18.1.cjs\" typecheck:node --force'"
 
 # `pixi run -m apps/apollo/pixi.toml build`
 # Canonical host build (mirrors Dockerfile): builds the JBrowse UMD plugin, then the
