@@ -1,6 +1,11 @@
 {
   "extends": "../../tsconfig.node",
-  "compilerOptions": { "noEmit": false, "outDir": "./conf" },
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "./conf",
+    // TypeScript refuses this option in a config that emits
+    "allowImportingTsExtensions": false,
+  },
   "include": [
     "./*.js",
     "./.*.js",
