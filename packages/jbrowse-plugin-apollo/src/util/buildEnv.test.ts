@@ -20,6 +20,11 @@ for (const config of configs) {
 }
 `
 
+// The per-test ceiling. One load takes about 1 s on an idle host and over 10 s
+// on a saturated one. A Jest timeout cannot interrupt `spawnSync`, so this is
+// the only limit on a child that hangs.
+const CHILD_TIMEOUT_MS = 15_000
+
 function outputs(overrides: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env }
   for (const name of SETTINGS) {
@@ -32,10 +37,17 @@ function outputs(overrides: Record<string, string>) {
       cwd: process.cwd(),
       env: { ...env, ...overrides },
       encoding: 'utf8',
-      timeout: 6000,
+      timeout: CHILD_TIMEOUT_MS,
     },
   )
-  expect(result.status).toBe(0)
+  // At the time limit the child's pipes close before it is killed, so it can
+  // exit 1 with an empty stderr: only `error` names the timeout.
+  expect(result.error).toBeUndefined()
+  expect({
+    status: result.status,
+    signal: result.signal,
+    stderr: result.status === 0 ? '' : result.stderr,
+  }).toEqual({ status: 0, signal: null, stderr: '' })
   return result.stdout.trim().split('\n')
 }
 
@@ -44,7 +56,7 @@ describe('rolldown configuration', () => {
 
   beforeAll(() => {
     unset = outputs({})
-  }, 14_000)
+  })
 
   it.each(SETTINGS.flatMap((name) => BLANKS.map((blank) => [name, blank])))(
     'builds the same files with %s holding %j as with it unset',
@@ -52,7 +64,6 @@ describe('rolldown configuration', () => {
       expect(unset).toContain('jbrowse-plugin-apollo.umd.production.min.js')
       expect(outputs({ [name]: blank })).toEqual(unset)
     },
-    14_000,
   )
 
   it('covers every setting and blank spelling', () => {

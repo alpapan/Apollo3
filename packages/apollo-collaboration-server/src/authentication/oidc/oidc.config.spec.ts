@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { removeTempDir } from '../../utils/removeTempDir.test-support.js'
+
 import { loadOidcProviders } from './oidc.config.js'
 
 function getter(config: Record<string, string>) {
@@ -73,7 +75,7 @@ describe('loadOidcProviders', () => {
       expect(provider?.clientId).toBe('file-id')
       expect(provider?.clientSecret).toBe('file-secret')
     } finally {
-      fs.rmSync(dir, { recursive: true })
+      removeTempDir(dir)
     }
   })
 

@@ -38,6 +38,9 @@
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
+    // Node runs the node:test files as they are, so they import TypeScript by
+    // its .ts name
+    "allowImportingTsExtensions": true,
   },
   "include": [
     "./*.js",
@@ -50,6 +53,8 @@
     "./packages/apollo-collaboration-server/scripts/*.ts",
     "./.husky/*.cjs",
     "./.husky/*.mjs",
+    // Imported by the hook tests
+    "./packages/apollo-collaboration-server/src/utils/removeTempDir.test-support.ts",
   ],
   "exclude": ["./.pnp.cjs"],
 }

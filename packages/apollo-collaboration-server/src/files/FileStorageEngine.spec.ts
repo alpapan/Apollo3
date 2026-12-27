@@ -1,9 +1,14 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 
 import { Logger } from '@nestjs/common'
+
+import {
+  REMOVAL_HOOK_TIMEOUT_MS,
+  removeTempDirAsync,
+} from '../utils/removeTempDir.test-support.js'
 
 import { FileStorageEngine, type FileUpload } from './FileStorageEngine.js'
 
@@ -40,8 +45,8 @@ describe('FileStorageEngine', () => {
     } else {
       process.env.FILE_UPLOAD_FOLDER = previousFolder
     }
-    await rm(uploadFolder, { recursive: true, force: true })
-  })
+    await removeTempDirAsync(uploadFolder)
+  }, REMOVAL_HOOK_TIMEOUT_MS)
 
   it('passes a failed upload to the multer callback and leaves no temporary files', async () => {
     const engine = new FileStorageEngine()
