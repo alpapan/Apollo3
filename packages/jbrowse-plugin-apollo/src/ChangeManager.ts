@@ -11,6 +11,7 @@ import { getSession } from '@jbrowse/core/util'
 import type { ApolloSessionModel } from './session'
 import type { ClientDataStoreModel } from './session/ClientDataStore'
 import { changeHandlers, isLocalChange } from './session/changeHandlers'
+import { giveGenesBeforeSubmit } from './session/loneMrna'
 
 export interface SubmitOpts {
   /** defaults to true */
@@ -74,6 +75,10 @@ export class ChangeManager {
 
     if (updateJobsManager) {
       jobsManager.runJob(job)
+    }
+
+    if (submitToBackend) {
+      giveGenesBeforeSubmit(this.dataStore, change)
     }
 
     const result = await validationRegistry.frontendPreValidate(change)

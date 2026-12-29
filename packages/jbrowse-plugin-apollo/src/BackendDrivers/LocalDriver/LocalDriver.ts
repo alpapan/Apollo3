@@ -16,6 +16,7 @@ import {
   ValidationResultSet,
   alignBins,
   computeFeatureDensity,
+  geneMoves,
   isDeleteFeatureChange,
 } from '@apollo-annotation/shared'
 import type { Assembly } from '@jbrowse/core/assemblyManager/assembly'
@@ -226,6 +227,23 @@ export class LocalDriver extends BackendDriver {
         if (feature) {
           topLevelFeatures.add(feature.topLevelFeature)
           neededRefNames.add(feature.refSeq)
+        }
+      }
+    }
+    // A feature placed beneath a gene, and a gene taken away, have no
+    // record of their own at the top.
+    for (const { anchorId, genes, removeGenes } of geneMoves(change)) {
+      const anchor = this.clientStore.getFeature(anchorId)
+      if (!anchor) {
+        continue
+      }
+      for (const oldId of [
+        ...genes.map((g) => g.mrnaId),
+        ...removeGenes.map((g) => g.geneId),
+      ]) {
+        const old = this.clientStore.getFeature(oldId)
+        if (!old || old.parent) {
+          deletedFeatureIds.push({ refSeq: anchor.refSeq, featureId: oldId })
         }
       }
     }

@@ -1,5 +1,10 @@
 import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
-import { AddFeatureChange } from '@apollo-annotation/shared'
+import {
+  AddFeatureChange,
+  type TypedFeature,
+  isLoneMrna,
+  needsGene,
+} from '@apollo-annotation/shared'
 import type { Assembly } from '@jbrowse/core/assemblyManager/assembly'
 import type { AbstractSessionModel } from '@jbrowse/core/util'
 import equal from 'fast-deep-equal/es6'
@@ -51,6 +56,47 @@ export async function decompress(encoded: string): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(decompressed))
 }
 
+/**
+ * The feature from the URL as it is stored once opened: each mRNA in it that has
+ * no gene is beneath the gene saved with it. `candidates` are the stored
+ * features at the feature's place.
+ */
+function withStoredGenes(
+  feature: AnnotationFeatureSnapshot,
+  candidates: AnnotationFeatureSnapshot[],
+  parent?: TypedFeature,
+): AnnotationFeatureSnapshot {
+  const gene = needsGene(feature, parent)
+    ? candidates.find((candidate) => candidate.children?.[feature._id])
+    : undefined
+  const same = gene
+    ? gene.children?.[feature._id]
+    : candidates.find((candidate) => candidate._id === feature._id)
+  const result = feature.children
+    ? {
+        ...feature,
+        children: Object.fromEntries(
+          Object.values(feature.children).map((child) => {
+            const next = withStoredGenes(
+              child,
+              Object.values(same?.children ?? {}),
+              feature,
+            )
+            return [next._id, next]
+          }),
+        ),
+      }
+    : feature
+  return gene
+    ? {
+        ...gene,
+        min: Math.min(gene.min, result.min),
+        max: Math.max(gene.max, result.max),
+        children: { ...gene.children, [result._id]: result },
+      }
+    : result
+}
+
 export async function handleApolloFeaturesUrlParam(
   encodedFeatures: string,
   apolloDataStore: ClientDataStoreModel,
@@ -80,17 +126,24 @@ export async function handleApolloFeaturesUrlParam(
     }
     const refNames = regions.map((r) => r.refName)
     const db = await openDb(assemblyName, refNames)
-    for (const featureSnapshot of featureSnapshots) {
-      const storeName = `features-${featureSnapshot.refSeq}`
-      const existing = (await db.get(storeName, featureSnapshot._id)) as
+    for (const urlSnapshot of featureSnapshots) {
+      const storeName = `features-${urlSnapshot.refSeq}`
+      let existing = (await db.get(storeName, urlSnapshot._id)) as
         | AnnotationFeatureSnapshot
         | undefined
+      if (!existing && isLoneMrna(urlSnapshot)) {
+        // An mRNA opened before is stored beneath the gene made with it
+        const saved = (await db.getAll(
+          storeName,
+        )) as AnnotationFeatureSnapshot[]
+        existing = saved.find((stored) => stored.children?.[urlSnapshot._id])
+      }
       if (existing === undefined) {
         const change = new AddFeatureChange({
           typeName: 'AddFeatureChange',
           assembly: assemblyName,
-          changedIds: [featureSnapshot._id],
-          addedFeature: featureSnapshot,
+          changedIds: [urlSnapshot._id],
+          addedFeature: urlSnapshot,
         })
         await apolloDataStore.changeManager.submit(change)
       } else {
@@ -99,6 +152,7 @@ export async function handleApolloFeaturesUrlParam(
         const existingFeature = JSON.parse(
           JSON.stringify(existing),
         ) as AnnotationFeatureSnapshot
+        const featureSnapshot = withStoredGenes(urlSnapshot, [existingFeature])
         if (!equal(featureSnapshot, existingFeature)) {
           await new Promise<void>((resolve) => {
             session.queueDialog((doneCallback) => [

@@ -4,6 +4,8 @@ import {
   type SerializedFeatureChange,
 } from '@apollo-annotation/common'
 
+import type { GeneAt } from '../loneMrna.js'
+
 interface SerializedTypeChangeBase extends SerializedFeatureChange {
   typeName: 'TypeChange'
 }
@@ -12,6 +14,8 @@ interface TypeChangeDetails {
   featureId: string
   oldType: string
   newType: string
+  genes?: GeneAt[] // Genes to make above the mRNAs the change leaves with none
+  removeGenes?: GeneAt[] // Genes to take away again
 }
 
 interface SerializedTypeChangeSingle
@@ -38,8 +42,17 @@ export class TypeChange extends FeatureChange {
   toJSON(): SerializedTypeChange {
     const { assembly, changedIds, changes, typeName } = this
     if (changes.length === 1) {
-      const [{ featureId, newType, oldType }] = changes
-      return { typeName, changedIds, assembly, featureId, oldType, newType }
+      const [{ featureId, genes, newType, oldType, removeGenes }] = changes
+      return {
+        typeName,
+        changedIds,
+        assembly,
+        featureId,
+        oldType,
+        newType,
+        genes,
+        removeGenes,
+      }
     }
     return { typeName, changedIds, assembly, changes }
   }
@@ -51,6 +64,8 @@ export class TypeChange extends FeatureChange {
       featureId: endChange.featureId,
       oldType: endChange.newType,
       newType: endChange.oldType,
+      genes: endChange.removeGenes,
+      removeGenes: endChange.genes,
     }))
     return new TypeChange(
       {
@@ -62,4 +77,8 @@ export class TypeChange extends FeatureChange {
       { logger },
     )
   }
+}
+
+export function isTypeChangeByName(change: unknown): change is TypeChange {
+  return (change as { typeName: string }).typeName === 'TypeChange'
 }
