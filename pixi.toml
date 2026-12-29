@@ -54,7 +54,7 @@ build-shared = "bash -c 'cd \"$PIXI_PROJECT_ROOT/packages/apollo-shared\" && nod
 # plus jbrowse.service.spec.ts (the Apollo col-server getPlugins() coverage
 # this fork added), plus the upload and plugin temp-directory cleanup specs
 # (files/filesUtil.spec.ts, files/FileStorageEngine.spec.ts,
-# plugins/plugins.module.spec.ts), plus the change-type role and feature
+# plugins/plugins.module.spec.ts, utils/removeTempDir.spec.ts), plus the change-type role and feature
 # refSeq specs (utils/validation/), plus the TLS listener, health probe and
 # database health specs (utils/tlsListener.spec.ts, utils/healthProbe.spec.ts,
 # health/), plus the change-log paging order spec
