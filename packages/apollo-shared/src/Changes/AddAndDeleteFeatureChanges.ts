@@ -8,6 +8,8 @@ import {
 import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
 import type { Feature } from '@apollo-annotation/schemas'
 
+import type { GeneAt } from '../loneMrna.js'
+
 interface SerializedAddFeatureChangeBase extends SerializedFeatureChange {
   typeName: 'AddFeatureChange'
 }
@@ -17,6 +19,8 @@ export interface AddFeatureChangeDetails {
   parentFeatureId?: string // Parent feature to where feature will be added
   copyFeature?: boolean // Are we copying or adding a new child feature
   allIds?: string[]
+  genes?: GeneAt[] // Genes to make above the mRNAs the change leaves with none
+  removeGenes?: GeneAt[] // Genes to take away again
 }
 
 interface SerializedAddFeatureChangeSingle
@@ -39,6 +43,8 @@ interface SerializedDeleteFeatureChangeBase extends SerializedFeatureChange {
 export interface DeleteFeatureChangeDetails {
   deletedFeature: AnnotationFeatureSnapshot
   parentFeatureId?: string // Parent feature from where feature was deleted.
+  genes?: GeneAt[] // Genes to make above the mRNAs the change leaves with none
+  removeGenes?: GeneAt[] // Genes to take away again
 }
 
 interface SerializedDeleteFeatureChangeSingle
@@ -70,7 +76,16 @@ export class AddFeatureChange extends FeatureChange {
   toJSON(): SerializedAddFeatureChange {
     const { assembly, changedIds, changes, typeName } = this
     if (changes.length === 1) {
-      const [{ addedFeature, allIds, copyFeature, parentFeatureId }] = changes
+      const [
+        {
+          addedFeature,
+          allIds,
+          copyFeature,
+          genes,
+          parentFeatureId,
+          removeGenes,
+        },
+      ] = changes
       return {
         typeName,
         changedIds,
@@ -79,6 +94,8 @@ export class AddFeatureChange extends FeatureChange {
         parentFeatureId,
         copyFeature,
         allIds,
+        genes,
+        removeGenes,
       }
     }
     return { typeName, changedIds, assembly, changes }
@@ -90,6 +107,8 @@ export class AddFeatureChange extends FeatureChange {
     const inverseChanges = [...changes].reverse().map((addFeatureChange) => ({
       deletedFeature: addFeatureChange.addedFeature,
       parentFeatureId: addFeatureChange.parentFeatureId,
+      genes: addFeatureChange.removeGenes,
+      removeGenes: addFeatureChange.genes,
     }))
 
     return new DeleteFeatureChange(
@@ -126,8 +145,16 @@ export class DeleteFeatureChange extends FeatureChange {
   toJSON(): SerializedDeleteFeatureChange {
     const { assembly, changedIds, changes, typeName } = this
     if (changes.length === 1) {
-      const [{ deletedFeature, parentFeatureId }] = changes
-      return { typeName, changedIds, assembly, deletedFeature, parentFeatureId }
+      const [{ deletedFeature, genes, parentFeatureId, removeGenes }] = changes
+      return {
+        typeName,
+        changedIds,
+        assembly,
+        deletedFeature,
+        parentFeatureId,
+        genes,
+        removeGenes,
+      }
     }
     return { typeName, changedIds, assembly, changes }
   }
@@ -140,6 +167,8 @@ export class DeleteFeatureChange extends FeatureChange {
       .map((deleteFeatureChange) => ({
         addedFeature: deleteFeatureChange.deletedFeature,
         parentFeatureId: deleteFeatureChange.parentFeatureId,
+        genes: deleteFeatureChange.removeGenes,
+        removeGenes: deleteFeatureChange.genes,
       }))
     logger.debug?.(`INVERSE CHANGE '${JSON.stringify(inverseChanges)}'`)
     return new AddFeatureChange(

@@ -47,12 +47,17 @@ import {
   UndoMergeTranscriptsChange,
   UndoSplitExonChange,
   UserChange,
+  applyGenes,
   attributesToRecords,
   changes,
   filterJBrowseConfig,
   findAndDeleteChildFeature,
+  geneMoves,
+  genesFor,
   gff3ToAnnotationFeature,
+  giveGenes,
   stringifyAttributes,
+  withGenes,
 } from '@apollo-annotation/shared'
 import type { GFF3Feature } from '@gmod/gff'
 import { BgzipIndexedFasta, IndexedFasta } from '@gmod/indexedfasta'
@@ -110,6 +115,7 @@ export class ChangeHandlersService implements ChangeHandlers {
     context: { session: ClientSession; user: string },
   ) {
     const { assemblyModel, featureModel, refSeqModel } = this
+    giveGenes(change)
     const { assembly, changes } = change
     const { session, user } = context
 
@@ -193,9 +199,17 @@ export class ChangeHandlersService implements ChangeHandlers {
               `Could not find feature with ID "${parentFeatureId}" in feature "${topLevelFeature.id}"`,
             )
           }
-          change.addChild(parentFeature, addedFeature)
-          const childIds = change.getChildFeatureIds(addedFeature)
-          topLevelFeature.allIds.push(_id, ...childIds)
+          const before = this.plainFeature(topLevelFeature).feature
+          const added = withGenes(addedFeature, parentFeature)
+          c.addedFeature = added
+          change.addChild(parentFeature, added)
+          c.genes = genesFor(
+            before,
+            this.plainFeature(topLevelFeature).feature,
+            c.genes,
+          )
+          const childIds = change.getChildFeatureIds(added)
+          topLevelFeature.allIds.push(added._id, ...childIds)
           if (indexedIds.length > 0 && !topLevelFeature.indexedIds) {
             topLevelFeature.indexedIds = []
           }
@@ -222,6 +236,7 @@ export class ChangeHandlersService implements ChangeHandlers {
       }
       featureCnt++
     }
+    await this.moveGenes(change, session)
     this.logger.debug(`Added ${featureCnt} new feature(s) into database.`)
   }
 
@@ -310,6 +325,7 @@ export class ChangeHandlersService implements ChangeHandlers {
         `Feature "${deletedFeature._id}" deleted from document "${featureDoc.id}"`,
       )
     }
+    await this.moveGenes(change, session)
   }
 
   async FeatureAttributeChange(
@@ -823,7 +839,13 @@ export class ChangeHandlersService implements ChangeHandlers {
       const { newType } = c
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const { feature, topLevelFeature } = featuresForChanges[idx]!
+      const before = this.plainFeature(topLevelFeature).feature
       feature.type = newType
+      c.genes = genesFor(
+        before,
+        this.plainFeature(topLevelFeature).feature,
+        c.genes,
+      )
       if (topLevelFeature._id.equals(feature._id)) {
         topLevelFeature.markModified('type')
       } else {
@@ -843,6 +865,7 @@ export class ChangeHandlersService implements ChangeHandlers {
         `Updated feature document "${topLevelFeature._id.toString()}"`,
       )
     }
+    await this.moveGenes(change, session)
   }
 
   async UndoMergeExonsChange(
@@ -993,6 +1016,71 @@ export class ChangeHandlersService implements ChangeHandlers {
       }
     }
     return indexedIds
+  }
+
+  /** A stored document as plain values, apart from what only a document has. */
+  private plainFeature(doc: FeatureDocument) {
+    // JSON writes each ObjectId of the document as the string the types state
+    // eslint-disable-next-line unicorn/prefer-structured-clone
+    const { allIds, indexedIds, status, user, ...rest } = JSON.parse(
+      JSON.stringify(doc.toObject({ flattenMaps: true, versionKey: false })),
+    ) as AnnotationFeatureSnapshot & {
+      allIds: string[]
+      indexedIds?: string[]
+      status: number
+      user?: string
+      createdAt?: Date
+      updatedAt?: Date
+    }
+    delete rest.createdAt
+    delete rest.updatedAt
+    return { feature: rest, stored: { indexedIds, status, user }, allIds }
+  }
+
+  /**
+   * Makes and takes away, in each stored document, the genes the change states.
+   * The top-level feature can change, so the document is written anew.
+   */
+  private async moveGenes(
+    change: AddFeatureChange | DeleteFeatureChange | TypeChange,
+    session: ClientSession,
+  ) {
+    const { featureModel } = this
+    for (const { anchorId, genes, removeGenes } of geneMoves(change)) {
+      const doc = await featureModel
+        .findOne({ allIds: anchorId })
+        .session(session)
+        .exec()
+      if (!doc) {
+        continue
+      }
+      const { allIds, feature, stored } = this.plainFeature(doc)
+      const replacement = applyGenes(feature, genes, removeGenes)
+      if (replacement === feature) {
+        continue
+      }
+      const kept = new Set([
+        replacement._id,
+        ...change.getChildFeatureIds(replacement),
+      ])
+      const gone = new Set(
+        removeGenes.map((g) => g.geneId).filter((id) => !kept.has(id)),
+      )
+      await featureModel.findByIdAndDelete(doc._id).session(session)
+      await featureModel.create(
+        [
+          {
+            ...replacement,
+            ...stored,
+            allIds: [
+              ...genes.map((g) => g.geneId),
+              ...allIds.filter((id) => !gone.has(id)),
+            ],
+          } as unknown as Partial<Feature>,
+        ],
+        { session },
+      )
+    }
   }
 
   private getAllIds(feature: AnnotationFeatureSnapshot): string[] {
@@ -1173,9 +1261,8 @@ export class ChangeHandlersService implements ChangeHandlers {
         `RefSeq was not found by assembly "${assembly}" and seq_id "${refName}" not found`,
       )
     }
-    const newFeature = gff3ToAnnotationFeature(
-      gff3Feature,
-      refSeqDoc._id.toString(),
+    const newFeature = withGenes(
+      gff3ToAnnotationFeature(gff3Feature, refSeqDoc._id.toString()),
     )
     const allIds = this.getAllIds(newFeature)
     const indexedIds = this.getIndexedIds(newFeature, idsToIndex)

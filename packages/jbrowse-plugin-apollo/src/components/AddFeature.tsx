@@ -323,7 +323,7 @@ export function AddFeature({
                 label={
                   <Box display="flex" alignItems="center">
                     Add transcript and sub-features
-                    <Tooltip title="This is a shortcut to create a single mRNA with exon and CDS, but without a parent gene">
+                    <Tooltip title="This is a shortcut to create a single mRNA with exon and CDS. A gene with the same position is made above it">
                       <IconButton size="small">
                         <InfoIcon sx={{ fontSize: 18 }} />
                       </IconButton>

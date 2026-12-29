@@ -6,6 +6,7 @@ import {
 } from '@apollo-annotation/shared'
 
 import type { ClientDataStoreModel } from './ClientDataStore'
+import { applyGeneMoves } from './loneMrna'
 
 type ChangeHandlers = {
   [K in keyof typeof localChanges]: (
@@ -58,6 +59,7 @@ export const changeHandlers: ChangeHandlers = {
         dataStore.addFeature(assembly, addedFeature)
       }
     }
+    applyGeneMoves(dataStore, change)
   },
 
   async DeleteFeatureChange(dataStore, change) {
@@ -75,6 +77,7 @@ export const changeHandlers: ChangeHandlers = {
         }
       }
     }
+    applyGeneMoves(dataStore, change)
   },
 
   async FeatureAttributeChange(dataStore, change) {
@@ -262,5 +265,6 @@ export const changeHandlers: ChangeHandlers = {
       }
       feature.setType(change.changes[idx].newType)
     }
+    applyGeneMoves(dataStore, change)
   },
 }
