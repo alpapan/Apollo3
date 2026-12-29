@@ -1,20 +1,16 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { Change } from '@apollo-annotation/common'
 
-import type { TypeChange } from '../Changes/index.js'
+import { isTypeChangeByName } from '../Changes/index.js'
 
 import { Validation } from './Validation.js'
 import soSequenceTypes from './soSequenceTypes.js'
-
-export function isTypeChange(thing: Change): thing is TypeChange {
-  return 'oldType' in thing && 'newType' in thing
-}
 
 export class CoreValidation extends Validation {
   name = 'Core' as const
 
   async frontendPreValidate(change: Change) {
-    if (isTypeChange(change)) {
+    if (isTypeChangeByName(change)) {
       for (const subChange of change.changes) {
         if (!soSequenceTypes.includes(subChange.newType)) {
           return {
