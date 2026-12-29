@@ -1,8 +1,10 @@
 import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
 import {
   AddFeatureChange,
+  CoreValidation,
   DeleteFeatureChange,
   TypeChange,
+  validationRegistry,
 } from '@apollo-annotation/shared'
 import type PluginManager from '@jbrowse/core/PluginManager'
 import { ConfigurationSchema } from '@jbrowse/core/configuration'
@@ -340,4 +342,50 @@ describe('an mRNA with no gene, in the browser', () => {
       expect(await saved()).toEqual([shape])
     },
   )
+})
+
+async function putFeature(type: string) {
+  const held = feature('f1', type)
+  store.addFeature(assembly, held)
+  const db = await openDb(assembly, [REF])
+  await db.put(`features-${REF}`, held, 'f1')
+  db.close()
+}
+
+function retype(oldType: string, newType: string) {
+  return new TypeChange({
+    typeName: 'TypeChange',
+    assembly,
+    changedIds: ['f1'],
+    featureId: 'f1',
+    oldType,
+    newType,
+  })
+}
+
+describe('a type outside the accepted terms, in the browser', () => {
+  const core = new CoreValidation()
+
+  beforeEach(() => {
+    validationRegistry.registerValidation(core)
+  })
+  afterEach(() => {
+    validationRegistry.validations.delete(core)
+  })
+
+  it('comes back when a change from it is undone', async () => {
+    await putFeature('imported_type')
+    await store.changeManager.submit(retype('imported_type', 'gene'))
+    await expectBoth([['gene', []]])
+    await store.changeManager.undoLastChange()
+    await expectBoth([['imported_type', []]])
+  })
+
+  it('is applied from a change the server has already accepted', async () => {
+    await putFeature('gene')
+    await store.changeManager.submit(retype('gene', 'imported_type'), {
+      submitToBackend: false,
+    })
+    expect(shown()).toEqual([['imported_type', []]])
+  })
 })

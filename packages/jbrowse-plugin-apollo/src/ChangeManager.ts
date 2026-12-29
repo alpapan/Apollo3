@@ -22,6 +22,11 @@ export interface SubmitOpts {
   internetAccountId?: string
   /** defaults to false */
   updateJobsManager?: boolean
+  /**
+   * defaults to submitToBackend: a change that is not sent to the server is one
+   * it has already accepted, or one being reverted
+   */
+  preValidate?: boolean
 }
 
 export class ChangeManager {
@@ -35,6 +40,7 @@ export class ChangeManager {
       addToRecents = true,
       submitToBackend = true,
       updateJobsManager = false,
+      preValidate = submitToBackend,
     } = opts
     // pre-validate
     const session = getSession(this.dataStore)
@@ -81,15 +87,17 @@ export class ChangeManager {
       giveGenesBeforeSubmit(this.dataStore, change)
     }
 
-    const result = await validationRegistry.frontendPreValidate(change)
-    if (!result.ok) {
-      const msg = `Pre-validation failed: "${result.resultsMessages}"`
-      if (updateJobsManager) {
-        jobsManager.abortJob(job.name, msg)
+    if (preValidate) {
+      const result = await validationRegistry.frontendPreValidate(change)
+      if (!result.ok) {
+        const msg = `Pre-validation failed: "${result.resultsMessages}"`
+        if (updateJobsManager) {
+          jobsManager.abortJob(job.name, msg)
+        }
+        session.notify(msg, 'error')
+        setChangeInProgress(false)
+        return
       }
-      session.notify(msg, 'error')
-      setChangeInProgress(false)
-      return
     }
 
     const changeName = change.typeName
@@ -183,7 +191,9 @@ export class ChangeManager {
 
   async undo(change: Change, submitToBackend = true) {
     const inverseChange = change.getInverse()
-    const opts = { submitToBackend, addToRecents: false }
+    // An inverse restores what the features already held, such as an imported
+    // type outside the accepted terms, so it is not pre-validated
+    const opts = { submitToBackend, addToRecents: false, preValidate: false }
     return this.submit(inverseChange, opts)
   }
 

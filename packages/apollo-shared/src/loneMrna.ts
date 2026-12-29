@@ -1,4 +1,7 @@
-import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
+import type {
+  AnnotationFeatureSnapshot,
+  ReadonlyFeatureMap,
+} from '@apollo-annotation/mst'
 import ObjectID from 'bson-objectid'
 
 import {
@@ -214,6 +217,7 @@ export interface TypedFeature {
   type: string
   children?:
     | ReadonlyMap<string, TypedFeature>
+    | ReadonlyFeatureMap<TypedFeature>
     | Readonly<Record<string, TypedFeature>>
 }
 

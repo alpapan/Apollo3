@@ -1,4 +1,7 @@
-import type { AnnotationFeatureSnapshot } from '@apollo-annotation/mst'
+import type {
+  AnnotationFeature,
+  AnnotationFeatureSnapshot,
+} from '@apollo-annotation/mst'
 import {
   applyGenes,
   geneMoves,
@@ -22,7 +25,7 @@ function topSnapshot(
   dataStore: ClientDataStoreModel,
   featureId: string,
 ): AnnotationFeatureSnapshot | undefined {
-  let feature = dataStore.getFeature(featureId)
+  let feature: AnnotationFeature | undefined = dataStore.getFeature(featureId)
   while (feature?.parent) {
     feature = feature.parent
   }
