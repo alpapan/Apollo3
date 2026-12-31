@@ -53,6 +53,12 @@ export class MessagesGateway
    * Broadcasts a message to all connected clients. Usually called directly by
    * other services (in which case the current HTTP request's correlation ID
    * applies), but also subscribed as the "createMessage" socket event.
+   *
+   * AUTH CONTRACT: The gateway (`@WebSocketGateway({ cors: { origin: '*' } })`)
+   * enforces no authentication or role guard on `handleConnection` or `create`;
+   * the global HTTP `JwtAuthGuard` and `ValidationGuard` do not run on
+   * WebSocket events. Any connected client that emits `createMessage`
+   * broadcasts its payload to all connected clients.
    */
   @SubscribeMessage('createMessage')
   async create(eventName: string, createMessageDto: CreateMessageDto) {

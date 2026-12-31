@@ -165,11 +165,42 @@ export class AuthenticationController {
     return this.authService.rootLogin(password)
   }
 
+  /**
+   * Exchange a Curatorium backend JWT for an Apollo session JWT
+   *
+   * AUTH CONTRACT: Anonymous at the guard layer (global `JwtAuthGuard` and
+   * `ValidationGuard` with class-level `@Validations(Role.None)`). No Apollo
+   * Bearer JWT is checked. Enforced in
+   * `AuthenticationService.exchangeCuratoriumToken`: verifies the request body
+   * `token` as an HS256 JWT signed with `CURATORIUM_EXCHANGE_SECRET` (5 s clock
+   * tolerance), requiring non-empty string `email`, `username`, and `jti`,
+   * numeric `exp`, and `role` in `Role.Admin`, `Role.User`, or `Role.ReadOnly`.
+   * Rejects replayed `jti` values via the in-memory `seenJtis` window (120 s
+   * TTL, FIFO cap 1000), checked after claim and role validation. Always
+   * applies the token's role and `id1_kid`/`id1_boot_id` tracking claims to the
+   * stored user (no first-user-becomes-admin fallback).
+   */
   @Post('exchange')
   async curatoriumExchange(@Body() { token }: { token: string }) {
     return this.authService.exchangeCuratoriumToken(token)
   }
 
+  /**
+   * Delete the Apollo user record for a purged Curatorium account
+   *
+   * AUTH CONTRACT: Anonymous at the guard layer (global `JwtAuthGuard` and
+   * `ValidationGuard` with class-level `@Validations(Role.None)`). No Apollo
+   * Bearer JWT is checked. Enforced in
+   * `AuthenticationService.purgeCuratoriumUser`: verifies the request body
+   * `token` as an HS256 JWT signed with `CURATORIUM_EXCHANGE_SECRET` (5 s clock
+   * tolerance), requiring `purpose === 'purge'`, non-empty string `jti`,
+   * numeric `exp`, and `email` matching
+   * `/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]@apollo\.curatorium\.local$/` (refusing
+   * root, guest, and non-Curatorium accounts). Rejects replayed `jti` values
+   * via the shared in-memory `seenJtis` window (120 s TTL, FIFO cap 1000),
+   * checked after claim and email validation. Returns `{ status: 'deleted' }`
+   * or `{ status: 'absent' }` if no matching user exists.
+   */
   @Post('purge')
   async curatoriumPurge(@Body() { token }: { token: string }) {
     return this.authService.purgeCuratoriumUser(token)
