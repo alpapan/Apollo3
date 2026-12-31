@@ -47,6 +47,14 @@ const STATUS_ZERO_CHANGE_TYPES = new Set([
   'AddAssemblyFromFileChange',
   'AddFeaturesFromFileChange',
 ])
+
+export const sortableFields = new Set([
+  'sequence',
+  'typeName',
+  'user',
+  'createdAt',
+])
+
 export class ChangesService {
   constructor(
     @InjectModel(Feature.name)
@@ -314,12 +322,6 @@ export class ChangesService {
     }
     this.logger.debug(`Search criteria: "${JSON.stringify(queryCond)}"`)
 
-    const sortableFields = new Set([
-      'sequence',
-      'typeName',
-      'user',
-      'createdAt',
-    ])
     const resolvedSortField =
       sortField && sortableFields.has(sortField) ? sortField : 'sequence'
     let resolvedSortOrder: 1 | -1 = -1
@@ -334,7 +336,9 @@ export class ChangesService {
       // unicorn thinks this is an Array.prototype.find, so we ignore it
       // eslint-disable-next-line unicorn/no-array-callback-reference
       .find(queryCond)
-      .sort({ [resolvedSortField]: resolvedSortOrder })
+      // Paging needs a total order: `_id` is unique, the sortable fields are
+      // not guaranteed to be
+      .sort({ [resolvedSortField]: resolvedSortOrder, _id: resolvedSortOrder })
 
     if (page !== undefined && pageSize !== undefined) {
       const pageNum = Number(page)

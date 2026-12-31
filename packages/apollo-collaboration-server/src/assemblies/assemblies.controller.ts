@@ -18,7 +18,17 @@ export class AssembliesController {
     return ''
   }
 
-  /** Set which checks run on an assembly */
+  /**
+   * Set which checks run on an assembly
+   *
+   * AUTH CONTRACT: Requires `Role.ReadOnly`, `Role.User`, or `Role.Admin`
+   * (inherited from the controller's `@Validations(Role.ReadOnly)` decorator;
+   * global `JwtAuthGuard` turns missing or invalid tokens into `Role.None`,
+   * which `ValidationGuard` rejects with 403). Enforces no stricter role
+   * requirement and no per-assembly or group scoping. Updates the assembly's
+   * `checks` list, deletes obsolete check results, and re-runs checks on every
+   * feature in the assembly.
+   */
   @Post('checks')
   updateChecks(@Body() updatedChecks: UpdateAssemblyChecksDto) {
     return this.assembliesService.updateChecks(
