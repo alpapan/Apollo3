@@ -228,7 +228,7 @@ export interface GeneAt {
 }
 
 /**
- * Whether a feature is an mRNA. A transcript of no stated kind is one when it
+ * Whether a feature is an mRNA. A transcript of no stated type is one when it
  * has a coding sequence.
  */
 export function isLoneMrna({ children, type }: TypedFeature): boolean {
