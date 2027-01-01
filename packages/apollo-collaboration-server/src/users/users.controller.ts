@@ -50,10 +50,13 @@ export class UsersController {
   /**
    * Get the first admin user
    *
-   * Lets a user who has logged in but doesn't have a role yet find out who to
-   * contact, so it doesn't require a role.
+   * AUTH CONTRACT: Requires `Role.Admin` (enforced via method-level
+   * `@Validations(Role.Admin)`; global `JwtAuthGuard` turns missing, expired,
+   * or invalid tokens into `Role.None`, which `ValidationGuard` rejects with
+   * HTTP 403 alongside `Role.ReadOnly` and `Role.User`). Registered above
+   * `@Get(':id')` so `GET /users/admin` resolves here rather than `findOne`.
    */
-  @Validations(Role.None)
+  @Validations(Role.Admin)
   @Get('admin')
   findAdmin() {
     return this.usersService.findByRole(Role.Admin)

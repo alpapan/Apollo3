@@ -32,8 +32,8 @@
         "tags": [
           "Assemblies"
         ],
-        "x-apollo-role": "readOnly",
-        "description": "Required role: readOnly or higher."
+        "x-apollo-role": "admin",
+        "description": "Required role: admin.\n\nAUTH CONTRACT: Requires `Role.Admin` (enforced via method-level `@Validations(Role.Admin)`; global `JwtAuthGuard` turns missing, expired, or invalid tokens into `Role.None`, which `ValidationGuard` rejects with HTTP 403 alongside `Role.ReadOnly` and `Role.User`). Updates the assembly's `checks` list, deletes obsolete check results, and re-runs checks on every feature in the assembly."
       }
     },
     "/assemblies": {
@@ -1278,11 +1278,12 @@
             "description": ""
           }
         },
+        "summary": "Exchange a Curatorium backend JWT for an Apollo session JWT",
         "tags": [
           "Authentication"
         ],
         "x-apollo-role": "none",
-        "description": "Required role: none.",
+        "description": "Required role: none.\n\nAUTH CONTRACT: Anonymous at the guard layer (global `JwtAuthGuard` and `ValidationGuard` with class-level `@Validations(Role.None)`). No Apollo Bearer JWT is checked. Enforced in `AuthenticationService.exchangeCuratoriumToken`: verifies the request body `token` as an HS256 JWT signed with `CURATORIUM_EXCHANGE_SECRET` (5 s clock tolerance), requiring non-empty string `email`, `username`, and `jti`, numeric `exp`, and `role` in `Role.Admin`, `Role.User`, or `Role.ReadOnly`. Rejects replayed `jti` values via the in-memory `seenJtis` window (120 s TTL, FIFO cap 1000), checked after claim and role validation. Always applies the token's role and `id1_kid`/`id1_boot_id` tracking claims to the stored user (no first-user-becomes-admin fallback).",
         "security": []
       }
     },
@@ -1295,11 +1296,12 @@
             "description": ""
           }
         },
+        "summary": "Delete the Apollo user record for a purged Curatorium account",
         "tags": [
           "Authentication"
         ],
         "x-apollo-role": "none",
-        "description": "Required role: none.",
+        "description": "Required role: none.\n\nAUTH CONTRACT: Anonymous at the guard layer (global `JwtAuthGuard` and `ValidationGuard` with class-level `@Validations(Role.None)`). No Apollo Bearer JWT is checked. Enforced in `AuthenticationService.purgeCuratoriumUser`: verifies the request body `token` as an HS256 JWT signed with `CURATORIUM_EXCHANGE_SECRET` (5 s clock tolerance), requiring `purpose === 'purge'`, non-empty string `jti`, numeric `exp`, and `email` matching `/^\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]@apollo\\.curatorium\\.local$/` (refusing root, guest, and non-Curatorium accounts). Rejects replayed `jti` values via the shared in-memory `seenJtis` window (120 s TTL, FIFO cap 1000), checked after claim and email validation. Returns `{ status: 'deleted' }` or `{ status: 'absent' }` if no matching user exists.",
         "security": []
       }
     },
@@ -1562,15 +1564,22 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "No token, or the token's user doesn't have the required role"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Get the first admin user",
         "tags": [
           "Users"
         ],
-        "x-apollo-role": "none",
-        "description": "Required role: none.\n\nLets a user who has logged in but doesn't have a role yet find out who to contact, so it doesn't require a role.",
-        "security": []
+        "x-apollo-role": "admin",
+        "description": "Required role: admin.\n\nAUTH CONTRACT: Requires `Role.Admin` (enforced via method-level `@Validations(Role.Admin)`; global `JwtAuthGuard` turns missing, expired, or invalid tokens into `Role.None`, which `ValidationGuard` rejects with HTTP 403 alongside `Role.ReadOnly` and `Role.User`). Registered above `@Get(':id')` so `GET /users/admin` resolves here rather than `findOne`."
       }
     },
     "/users/locations": {

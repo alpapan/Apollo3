@@ -6,19 +6,48 @@ import type { Request, Response } from 'express'
 import { AuthenticationController } from './authentication.controller.js'
 import { AuthenticationService } from './authentication.service.js'
 import { DeviceLoginService } from './device/device-login.service.js'
+import { RESERVED_LOGIN_TYPES } from './oidc/oidc.config.js'
 import { OidcService } from './oidc/oidc.service.js'
+
+const INVALID_LOGIN_TYPES: readonly [string, string | undefined][] = [
+  ['external-https-url', 'https://evil.example/phish'],
+  ['protocol-relative-double-slash', '//evil.example'],
+  ['protocol-relative-triple-slash', '///evil.example'],
+  ['traversal-path', '../export?exportID=abc'],
+  ['dot', '.'],
+  ['dot-dot', '..'],
+  ['empty-string', ''],
+  ['undefined', undefined],
+  ['unlisted-provider', 'unknown-provider'],
+  ...Array.from(RESERVED_LOGIN_TYPES, (name): [string, string] => [
+    `reserved-${name}`,
+    name,
+  ]),
+]
 
 describe('AuthenticationController', () => {
   let controller: AuthenticationController
+  let moduleRef: TestingModule
+  let configuredLoginTypes: {
+    name: string
+    message: string
+    needsPopup: boolean
+  }[]
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    configuredLoginTypes = [
+      { name: 'google', message: 'Sign in with Google', needsPopup: true },
+      { name: 'my_oidc', message: 'Sign in with OIDC', needsPopup: true },
+      { name: 'guest', message: 'Continue as Guest', needsPopup: false },
+    ]
+    moduleRef = await Test.createTestingModule({
       controllers: [AuthenticationController],
       providers: [
         {
           provide: AuthenticationService,
           useValue: {
             assertAllowedRedirectUri: jest.fn(),
+            getLoginTypes: () => configuredLoginTypes,
             oauthLogIn: jest.fn(() => Promise.resolve({ token: 'abc' })),
             getLoginRedirectUrl: jest.fn(() => 'http://localhost:3000/#token'),
           },
@@ -40,11 +69,17 @@ describe('AuthenticationController', () => {
       ],
     }).compile()
 
-    controller = module.get<AuthenticationController>(AuthenticationController)
+    controller = moduleRef.get<AuthenticationController>(
+      AuthenticationController,
+    )
   })
 
-  it('passes redirect_uri and prompt on to the login type', () => {
-    expect(controller.handleLogin('guest')).toEqual({ url: 'guest' })
+  afterEach(async () => {
+    await moduleRef.close()
+  })
+
+  it('passes redirect_uri and prompt on to a configured non-reserved login type', () => {
+    expect(controller.handleLogin('my_oidc')).toEqual({ url: 'my_oidc' })
     expect(
       controller.handleLogin(
         'google',
@@ -60,6 +95,46 @@ describe('AuthenticationController', () => {
     expect(() =>
       controller.handleLogin('google', 'http://localhost:3000/', 'none'),
     ).toThrow(BadRequestException)
+  })
+
+  it('covers every reserved login type and redirect bypass vector', () => {
+    const ids = INVALID_LOGIN_TYPES.map(([id]) => id)
+    expect(INVALID_LOGIN_TYPES.length).toBeGreaterThanOrEqual(
+      9 + RESERVED_LOGIN_TYPES.size,
+    )
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'external-https-url',
+        'protocol-relative-double-slash',
+        'protocol-relative-triple-slash',
+        'traversal-path',
+        'dot',
+        'dot-dot',
+        'empty-string',
+        'undefined',
+        'unlisted-provider',
+        'reserved-login',
+        'reserved-types',
+        'reserved-guest',
+        'reserved-root',
+        'reserved-device',
+      ]),
+    )
+  })
+
+  it.each(INVALID_LOGIN_TYPES)(
+    'rejects invalid login type %s with BadRequestException',
+    (_label, badType) => {
+      expect(() =>
+        controller.handleLogin(badType as unknown as string),
+      ).toThrow(BadRequestException)
+    },
+  )
+
+  it('rejects any login type when getLoginTypes() returns empty', () => {
+    configuredLoginTypes = []
+    expect(() => controller.handleLogin('google')).toThrow(BadRequestException)
+    expect(() => controller.handleLogin('guest')).toThrow(BadRequestException)
   })
 
   it("ignores the identity provider's own prompt when it redirects back", async () => {

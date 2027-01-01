@@ -13,6 +13,7 @@ import { UpdateAssemblyChecksDto } from './dto/update-assembly-checks.dto.js'
 export class AssembliesController {
   constructor(private readonly assembliesService: AssembliesService) {}
   @ApiExcludeEndpoint()
+  @Validations(Role.Admin)
   @Head('checks')
   checksHead() {
     return ''
@@ -21,14 +22,14 @@ export class AssembliesController {
   /**
    * Set which checks run on an assembly
    *
-   * AUTH CONTRACT: Requires `Role.ReadOnly`, `Role.User`, or `Role.Admin`
-   * (inherited from the controller's `@Validations(Role.ReadOnly)` decorator;
-   * global `JwtAuthGuard` turns missing or invalid tokens into `Role.None`,
-   * which `ValidationGuard` rejects with 403). Enforces no stricter role
-   * requirement and no per-assembly or group scoping. Updates the assembly's
-   * `checks` list, deletes obsolete check results, and re-runs checks on every
-   * feature in the assembly.
+   * AUTH CONTRACT: Requires `Role.Admin` (enforced via method-level
+   * `@Validations(Role.Admin)`; global `JwtAuthGuard` turns missing, expired,
+   * or invalid tokens into `Role.None`, which `ValidationGuard` rejects with
+   * HTTP 403 alongside `Role.ReadOnly` and `Role.User`). Updates the
+   * assembly's `checks` list, deletes obsolete check results, and re-runs
+   * checks on every feature in the assembly.
    */
+  @Validations(Role.Admin)
   @Post('checks')
   updateChecks(@Body() updatedChecks: UpdateAssemblyChecksDto) {
     return this.assembliesService.updateChecks(

@@ -46,6 +46,7 @@ import {
   StartDeviceLoginDto,
   TokenResponse,
 } from './dto/login.dto.js'
+import { RESERVED_LOGIN_TYPES } from './oidc/oidc.config.js'
 import { OidcService } from './oidc/oidc.service.js'
 
 declare module 'express-session' {
@@ -117,6 +118,20 @@ export class AuthenticationController {
     @Query('redirect_uri') redirect_uri?: string,
     @Query('prompt') prompt?: string,
   ) {
+    if (
+      !type ||
+      type === '.' ||
+      type === '..' ||
+      RESERVED_LOGIN_TYPES.has(type)
+    ) {
+      throw new BadRequestException(`Unknown login type "${type}"`)
+    }
+    const matchedType = this.authService
+      .getLoginTypes()
+      .find((loginType) => loginType.name === type)
+    if (!matchedType) {
+      throw new BadRequestException(`Unknown login type "${type}"`)
+    }
     if (redirect_uri) {
       this.authService.assertAllowedRedirectUri(redirect_uri)
     }
@@ -128,7 +143,8 @@ export class AuthenticationController {
     if (prompt) {
       params.set('prompt', prompt)
     }
-    const url = params.size > 0 ? `${type}?${params.toString()}` : type
+    const target = encodeURIComponent(matchedType.name)
+    const url = params.size > 0 ? `${target}?${params.toString()}` : target
     return { url }
   }
 
