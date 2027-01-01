@@ -20,6 +20,7 @@ import session from 'express-session'
 
 import { AppModule } from './app.module.js'
 import { GlobalExceptionsFilter } from './global-exceptions.filter.js'
+import { ApolloIoAdapter } from './messages/apollo-io.adapter.js'
 import { ApolloLogger } from './utils/apollo-logger.service.js'
 import { resolveSessionSecret } from './utils/envValidation.js'
 import { LoggingInterceptor } from './utils/logging.interceptor.js'
@@ -80,6 +81,7 @@ async function bootstrap() {
     cors,
     httpsOptions,
   })
+  app.useWebSocketAdapter(new ApolloIoAdapter(app))
 
   // When collecting coverage, exit cleanly on signals so V8 writes the coverage
   // data. The default signal handlers kill the process before it's written.

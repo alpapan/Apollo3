@@ -74,8 +74,7 @@ export class InMemoryUserModel {
     return {
       ...remove((a, b) => a === b),
       // A collation of strength 2 compares without regard to case.
-      collation: () =>
-        remove((a, b) => a.toLowerCase() === b.toLowerCase()),
+      collation: () => remove((a, b) => a.toLowerCase() === b.toLowerCase()),
     }
   }
 
@@ -135,15 +134,15 @@ export function makeAuthenticationService(
     DEFAULT_NEW_USER_ROLE: Role.User,
     ...extraConfig,
   })
-  const usersService = new UsersService(
-    userModel as unknown as Model<UserDocument>,
-    new MessagesGateway(),
-    configService as never,
-  )
   const jwtService = new JwtService({
     secret: TEST_APOLLO_JWT_SECRET,
     signOptions: { algorithm: 'HS256' },
   })
+  const usersService = new UsersService(
+    userModel as unknown as Model<UserDocument>,
+    new MessagesGateway(jwtService, configService as never),
+    configService as never,
+  )
   const service = new AuthenticationService(
     usersService,
     jwtService,

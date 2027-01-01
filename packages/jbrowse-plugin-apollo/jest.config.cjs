@@ -18,4 +18,7 @@ module.exports = {
   collectCoverageFrom: ['src/**/*.{js,jsx,ts,tsx}'],
   coverageReporters: ['text-summary', ['lcov', { projectRoot: '../..' }]],
   ...defaultEsmPreset,
+  moduleNameMapper: {
+    [String.raw`\.css$`]: '<rootDir>/jestStyleStub.cjs',
+  },
 }

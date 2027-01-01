@@ -146,10 +146,23 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
         },
       }
     })
+    .volatile((self) => {
+      const { origin, pathname: path } = new URL('socket.io/', self.baseURL)
+      return {
+        socket: io(origin, {
+          path,
+          autoConnect: false,
+          auth: (cb) => {
+            cb({ token: self.retrieveToken() })
+          },
+        }),
+      }
+    })
     .actions((self) => ({
       removeToken() {
         sessionStorage.removeItem(self.tokenKey)
         self.tokenPromise = undefined
+        self.socket.disconnect()
       },
     }))
     .actions((self) => ({
@@ -626,20 +639,21 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
         }
       }),
     }))
-    .volatile((self) => {
-      const { origin, pathname: path } = new URL('socket.io/', self.baseURL)
-      return { socket: io(origin, { path }) }
-    })
     .actions((self) => ({
       addSocketListeners() {
         const { session } = getRoot<ApolloRootModel>(self)
         const { notify } = session as unknown as AbstractSessionModel
-        const token = self.retrieveToken()
-        if (!token) {
+        const initialToken = self.retrieveToken()
+        if (!initialToken) {
           throw new Error('No Token found')
         }
-        const user = getDecodedToken(token)
-        const localSessionId = makeUserSessionId(user)
+        const getCurrentSessionId = () => {
+          const currentToken = self.retrieveToken()
+          if (!currentToken) {
+            return
+          }
+          return makeUserSessionId(getDecodedToken(currentToken))
+        }
         const { socket } = self
         const { apolloDataStore } = session
         const { applyCheckResultUpdates, changeManager } = apolloDataStore
@@ -655,14 +669,6 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
           CHECK_RESULT_BATCH_MS,
         )
         socket.on('connect', () => {
-          // No baseline yet, so there is nothing to be missing: this is the
-          // first connect, and loadInitialState() is still fetching the
-          // sequence number getMissingChanges() needs. That call would throw
-          // without one, and as a `void` it would throw into nothing.
-          //
-          // These handlers used to be registered after that request rather
-          // than before it, which is why the case is new: the first connect
-          // arrived while nothing was listening for it.
           if (!self.lastChangeSequenceNumber) {
             return
           }
@@ -682,7 +688,8 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
             'LastChangeSequence',
             String(message.changeSequence),
           )
-          if (message.userSessionId === localSessionId) {
+          const localSessionId = getCurrentSessionId()
+          if (localSessionId && message.userSessionId === localSessionId) {
             return // we did this change, no need to apply it again
           }
           const change = Change.fromJSON(message.changeInfo)
@@ -690,6 +697,7 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
         })
         socket.on('USER_LOCATION', (message: UserLocationMessage) => {
           const { channel, locations, userName, userSessionId } = message
+          const localSessionId = getCurrentSessionId()
           if (channel === 'USER_LOCATION' && userSessionId !== localSessionId) {
             const collaborator: Collaborator = {
               name: userName,
@@ -703,11 +711,16 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
           'REQUEST_INFORMATION',
           (message: RequestUserInformationMessage) => {
             const { channel, userSessionId } = message
-            if (channel === 'REQUEST_INFORMATION' && userSessionId !== token) {
+            const localSessionId = getCurrentSessionId()
+            if (
+              channel === 'REQUEST_INFORMATION' &&
+              userSessionId !== localSessionId
+            ) {
               session.broadcastLocations()
             }
           },
         )
+        socket.connect()
       },
     }))
     .actions((self) => {
@@ -977,6 +990,7 @@ const stateModelFactory = (configSchema: ApolloInternetAccountConfigModel) => {
         self.controller.abort(
           new DOMException('Cleaning up Apollo connection', 'AbortError'),
         )
+        self.socket.disconnect()
         self.socket.close()
       },
     }))
