@@ -276,7 +276,7 @@ const ALLOWED = [
 ]
 
 void describe('pre-push hook', () => {
-  void it('covers the push kinds the block has to refuse', () => {
+  void it('covers the push types the block has to refuse', () => {
     const names = new Set(BLOCKED.map(({ name }) => name))
     assert.ok(BLOCKED.length >= 10, `blocked cases: ${String(BLOCKED.length)}`)
     for (const known of [

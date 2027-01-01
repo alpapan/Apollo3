@@ -48,24 +48,24 @@ function requestHealth(
  * unreachable database does not restart the container.
  */
 export async function runProbe(
-  kind: string | undefined,
+  probeType: string | undefined,
   env: Environment,
   report: (message: string) => void,
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<number> {
-  if (kind !== 'ready' && kind !== 'live') {
+  if (probeType !== 'ready' && probeType !== 'live') {
     report('The probe must be "ready" or "live"')
     return 1
   }
   try {
     const status = await requestHealth(env, timeoutMs)
-    if (kind === 'live' || status === 200) {
+    if (probeType === 'live' || status === 200) {
       return 0
     }
-    report(`${kind} probe failed: /health answered ${status ?? 'no status'}`)
+    report(`${probeType} probe failed: /health answered ${status ?? 'no status'}`)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    report(`${kind} probe failed: ${reason}`)
+    report(`${probeType} probe failed: ${reason}`)
   }
   return 1
 }

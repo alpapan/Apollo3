@@ -12,10 +12,10 @@ import { TestCertificates } from './tlsListener.test-support.js'
 const SERVER_NAME = 'apollo.unit.svc.cluster.local'
 
 const ANSWERS = [
-  { kind: 'ready', status: 200, exitCode: 0 },
-  { kind: 'ready', status: 503, exitCode: 1 },
-  { kind: 'live', status: 200, exitCode: 0 },
-  { kind: 'live', status: 503, exitCode: 0 },
+  { probeType: 'ready', status: 200, exitCode: 0 },
+  { probeType: 'ready', status: 503, exitCode: 1 },
+  { probeType: 'live', status: 200, exitCode: 0 },
+  { probeType: 'live', status: 503, exitCode: 0 },
 ]
 
 const PROBE_SETTINGS = [
@@ -83,19 +83,19 @@ describe('runProbe', () => {
   })
 
   it.each(ANSWERS)(
-    '$kind exits $exitCode when /health answers $status',
-    async ({ kind, status: answered, exitCode }) => {
+    '$probeType exits $exitCode when /health answers $status',
+    async ({ probeType, status: answered, exitCode }) => {
       status = answered
-      await expect(runProbe(kind, env, report)).resolves.toBe(exitCode)
+      await expect(runProbe(probeType, env, report)).resolves.toBe(exitCode)
       expect(messages).toHaveLength(exitCode)
     },
   )
 
   it.each(['ready', 'live'])(
     '%s exits 1 when nothing answers',
-    async (kind) => {
+    async (probeType) => {
       status = undefined
-      await expect(runProbe(kind, env, report, 200)).resolves.toBe(1)
+      await expect(runProbe(probeType, env, report, 200)).resolves.toBe(1)
       expect(messages).toHaveLength(1)
     },
   )
@@ -114,8 +114,8 @@ describe('runProbe', () => {
 
   it.each([undefined, '', 'startup'])(
     'exits 1 for the unknown probe %p',
-    async (kind) => {
-      await expect(runProbe(kind, env, report)).resolves.toBe(1)
+    async (probeType) => {
+      await expect(runProbe(probeType, env, report)).resolves.toBe(1)
       expect(messages).toEqual(['The probe must be "ready" or "live"'])
     },
   )
